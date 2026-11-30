@@ -17,6 +17,19 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
     exit
 }
 
+$AppVersion = '1.3.0'
+$UpdateBase = 'https://raw.githubusercontent.com/hardwaremack-prog/sd-card-imager/main/'
+
+# ---- step-by-step log (SD-Card-Imager.log next to the app; the previous run's is kept as .old.log)
+$script:logPath = Join-Path $PSScriptRoot 'SD-Card-Imager.log'
+try { if (Test-Path $script:logPath) { Move-Item $script:logPath (Join-Path $PSScriptRoot 'SD-Card-Imager.old.log') -Force } ; [IO.File]::WriteAllText($script:logPath, '') }
+catch { $script:logPath = Join-Path $env:TEMP 'SD-Card-Imager.log' }
+$script:clock = [Diagnostics.Stopwatch]::StartNew()
+function Log([string]$m) {
+    try { [IO.File]::AppendAllText($script:logPath, ('{0,8:N2}s  {1}' -f $script:clock.Elapsed.TotalSeconds, $m) + "`r`n") } catch {}
+}
+Log "SD Card Imager $AppVersion started. Windows $([Environment]::OSVersion.Version), PowerShell $($PSVersionTable.PSVersion), folder $PSScriptRoot"
+
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
@@ -692,7 +705,9 @@ public class ShrinkPlan {
     }
 }
 '@
+    Log 'App code compiled.'
 } catch {
+    Log "App code failed to compile: $($_.Exception.Message)"
     [void][System.Windows.Forms.MessageBox]::Show("SD Card Imager couldn't start: $($_.Exception.Message)", 'SD Card Imager')
     exit
 }
@@ -716,6 +731,7 @@ function Bus-Name($d) {
 # often report themselves as SCSI or ATA rather than SD, so "removable media" counts too.
 # "Show all drives" lists every disk except Windows' own.
 function Get-Cards {
+    Log 'Listing disks...'
     $removable = @{}
     foreach ($w in @(Get-CimInstance Win32_DiskDrive -ErrorAction SilentlyContinue)) {
         if ("$($w.MediaType)" -match 'Removable|External' -or "$($w.InterfaceType)" -eq 'USB' -or "$($w.PNPDeviceID)" -match 'SD|MMC|CARD|USBSTOR') { $removable[[int]$w.Index] = $true }
@@ -727,11 +743,13 @@ function Get-Cards {
         $isCard = ($bus -in @('SD', 'USB', 'MMC')) -or $removable.ContainsKey([int]$d.Number)
         if (-not $isCard -and -not $showAll.Checked) { continue }
         if ($d.Size -gt 2TB -and -not $showAll.Checked) { continue }
+        Log "  Disk $($d.Number): $($d.FriendlyName), $($d.Size) bytes, bus $bus; reading its partitions..."
         $letters = @(Get-Partition -DiskNumber $d.Number -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter } | ForEach-Object { "$($_.DriveLetter):" })
         $name = ("$($d.FriendlyName)" -replace '\s+', ' ').Trim()
         $label = "Disk $($d.Number): $name, $(Format-Size $d.Size), $bus" + $(if ($letters.Count) { "  ($($letters -join ' '))" } else { '' })
         $list += [pscustomobject]@{ Number = [int]$d.Number; Size = [int64]$d.Size; Label = $label; Letters = $letters }
     }
+    Log "Disk list done: $(@($list).Count) card(s)."
     $list
 }
 
@@ -746,7 +764,7 @@ function Disk-Summary {
 
 # ---- window
 $form = New-Object Windows.Forms.Form
-$form.Text = 'SD Card Imager'
+$form.Text = "SD Card Imager $AppVersion"
 $form.ClientSize = New-Object Drawing.Size(560, 350)
 $form.AutoScaleDimensions = New-Object Drawing.SizeF(96, 96); $form.AutoScaleMode = 'Dpi'
 $form.FormBorderStyle = 'FixedSingle'; $form.MaximizeBox = $false
@@ -757,6 +775,10 @@ $title = New-Object Windows.Forms.Label
 $title.Text = 'Save an SD card to an image file, or write an image onto a card.'
 $title.Location = New-Object Drawing.Point(16, 14); $title.AutoSize = $true
 $form.Controls.Add($title)
+
+$updateBtn = New-Object Windows.Forms.Button
+$updateBtn.Text = 'Update'; $updateBtn.Location = New-Object Drawing.Point(452, 8); $updateBtn.Size = New-Object Drawing.Size(92, 30)
+$form.Controls.Add($updateBtn)
 
 $lbl = New-Object Windows.Forms.Label
 $lbl.Text = 'Card:'; $lbl.Location = New-Object Drawing.Point(16, 52); $lbl.AutoSize = $true
@@ -825,11 +847,12 @@ function Load-Cards([bool]$keepStatus = $false) {
 
 function Set-Busy([bool]$on) {
     $script:busy = $on
-    $saveBtn.Enabled = -not $on; $writeBtn.Enabled = -not $on; $growBtn.Enabled = -not $on; $refresh.Enabled = -not $on; $combo.Enabled = -not $on; $compress.Enabled = -not $on; $showAll.Enabled = -not $on; $quick.Enabled = -not $on
+    $saveBtn.Enabled = -not $on; $writeBtn.Enabled = -not $on; $growBtn.Enabled = -not $on; $updateBtn.Enabled = -not $on; $refresh.Enabled = -not $on; $combo.Enabled = -not $on; $compress.Enabled = -not $on; $showAll.Enabled = -not $on; $quick.Enabled = -not $on
     $cancelBtn.Enabled = $on
 }
 
 function Show-Progress([int64]$done, [int64]$total, $sw, [string]$verb) {
+    $gb = [Math]::Floor($done / 1GB); if ($gb -ne $script:lastLoggedGb) { $script:lastLoggedGb = $gb; Log "  $verb $done of $total" }
     $bar.Value = [Math]::Min(1000, [int](1000.0 * $done / [Math]::Max([double]1, [double]$total)))
     $secs = [Math]::Max(0.1, $sw.Elapsed.TotalSeconds)
     $speed = $done / $secs
@@ -858,8 +881,49 @@ $refresh.Add_Click({ Load-Cards })
 $cancelBtn.Add_Click({ $script:stop = $true; $status.Text = 'Stopping...' })
 $form.Add_FormClosing({ param($s, $e) if ($script:busy) { $script:stop = $true; $e.Cancel = $true } })
 
+# ---- update: compares this version with the newest on GitHub and swaps the files in place
+function Newer([string]$a, [string]$b) { try { return ([version]$a) -gt ([version]$b) } catch { return $false } }
+$updateBtn.Add_Click({
+    Log 'Update clicked.'
+    Set-Busy $true; $cancelBtn.Enabled = $false
+    $status.Text = 'Checking GitHub for a newer version...'; [Windows.Forms.Application]::DoEvents()
+    $tmp = Join-Path $env:TEMP 'sd-card-imager-update'
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $web = New-Object Net.WebClient
+        $web.Headers['User-Agent'] = 'SD-Card-Imager'
+        $newScript = $web.DownloadString($UpdateBase + 'SD-Card-Imager.ps1?t=' + [DateTime]::UtcNow.Ticks)
+        $m = [regex]::Match($newScript, "\`$AppVersion = '([0-9.]+)'")
+        if (-not $m.Success -or $newScript -notmatch 'class CardGrower') { throw "GitHub sent back something that isn't the app." }
+        $latest = $m.Groups[1].Value
+        Log "Update check: this is $AppVersion, GitHub has $latest."
+        if (-not (Newer $latest $AppVersion)) {
+            Set-Busy $false; $status.Text = "You have the newest version ($AppVersion)."
+            [void][Windows.Forms.MessageBox]::Show("You have the newest version ($AppVersion).", 'SD Card Imager'); return
+        }
+        Set-Busy $false; $updateBtn.Enabled = $true
+        if ([Windows.Forms.MessageBox]::Show("Version $latest is available (you have $AppVersion).`n`nUpdate now? The app restarts when it's done.", 'SD Card Imager', 'YesNo', 'Question') -ne 'Yes') { $status.Text = ''; return }
+        Set-Busy $true; $cancelBtn.Enabled = $false
+        $status.Text = "Downloading $latest..."; [Windows.Forms.Application]::DoEvents()
+        if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
+        [void](New-Item -ItemType Directory $tmp)
+        [IO.File]::WriteAllText((Join-Path $tmp 'SD-Card-Imager.ps1'), $newScript, (New-Object Text.UTF8Encoding($false)))
+        foreach ($f in @('SD Card Imager.cmd', 'README.txt')) { $web.DownloadFile($UpdateBase + [Uri]::EscapeDataString($f), (Join-Path $tmp $f)) }
+        foreach ($f in @('SD-Card-Imager.ps1', 'SD Card Imager.cmd', 'README.txt')) { Copy-Item (Join-Path $tmp $f) (Join-Path $PSScriptRoot $f) -Force }
+        Log "Updated to $latest; restarting."
+        Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $PSScriptRoot 'SD-Card-Imager.ps1')`""
+        $script:busy = $false
+        $form.Close()
+    } catch {
+        Log "ERROR updating: $($_.Exception.Message)"
+        Set-Busy $false; $status.Text = ''
+        [void][Windows.Forms.MessageBox]::Show("Couldn't update: $($_.Exception.Message)`n`nYou can also download the newest version from github.com/hardwaremack-prog/sd-card-imager", 'SD Card Imager')
+    }
+})
+
 # ---- card -> image
 $saveBtn.Add_Click({
+    Log 'Save clicked.'
     $card = Selected-Card
     if (-not $card) { return }
     $dlg = New-Object Windows.Forms.SaveFileDialog
@@ -878,7 +942,7 @@ $saveBtn.Add_Click({
     $disk = $null; $out = $null; $gz = $null; $ok = $false
     $sw = [Diagnostics.Stopwatch]::StartNew()
     try {
-        $disk = [RawDisk]::OpenDisk($card.Number, $false)
+        Log "Opening disk $($card.Number) for reading..."; $disk = [RawDisk]::OpenDisk($card.Number, $false); Log 'Disk open.'
         $map = $null
         if ($quick.Checked) {
             $status.Text = 'Reading the card''s map of used space...'; [Windows.Forms.Application]::DoEvents()
@@ -911,7 +975,7 @@ $saveBtn.Add_Click({
         if (-not $gz) { $out.SetLength([int64]$card.Size) }
         $ok = -not $script:stop
     } catch {
-        [void][Windows.Forms.MessageBox]::Show("Saving stopped: $($_.Exception.Message)", 'SD Card Imager')
+        Log "ERROR while saving: $($_.Exception.Message)"; [void][Windows.Forms.MessageBox]::Show("Saving stopped: $($_.Exception.Message)", 'SD Card Imager')
     } finally {
         if ($gz) { $gz.Dispose() }
         if ($out) { $out.Dispose() }
@@ -933,7 +997,7 @@ function Lock-CardVolumes($card) {
     $locks = @()
     foreach ($p in @(Get-Partition -DiskNumber $card.Number -ErrorAction SilentlyContinue)) {
         $v = $p | Get-Volume -ErrorAction SilentlyContinue
-        if ($v -and $v.Path) { $locks += [RawDisk]::LockVolume(($v.Path.TrimEnd('\') -replace '^\\\\\?\\', '\\.\')) }
+        if ($v -and $v.Path) { Log "  Locking volume $($v.DriveLetter) $($v.Path)..."; $locks += [RawDisk]::LockVolume(($v.Path.TrimEnd('\') -replace '^\\\\\?\\', '\\.\')) }
     }
     $locks
 }
@@ -941,11 +1005,13 @@ function Lock-CardVolumes($card) {
 # ---- grow the last partition to fill the card
 # $afterWrite: called straight after writing an image; then it only speaks up if there's space to gain.
 function Grow-Card($card, [bool]$afterWrite) {
+    Log "Grow: checking disk $($card.Number) (after write: $afterWrite)..."
     $disk = $null
-    try { $disk = [RawDisk]::OpenDisk($card.Number, $false); $plan = [CardGrower]::Check($disk, [int64]$card.Size) }
+    try { Log "Opening disk $($card.Number) for reading..."; $disk = [RawDisk]::OpenDisk($card.Number, $false); Log 'Disk open.'; $plan = [CardGrower]::Check($disk, [int64]$card.Size) }
     catch { if (-not $afterWrite) { [void][Windows.Forms.MessageBox]::Show("Couldn't read the card: $($_.Exception.Message)", 'SD Card Imager') }; return }
     finally { if ($disk) { $disk.Dispose() } }
 
+    Log "Grow check: $($plan.Kind). $($plan.Message)"
     if (-not $plan.CanGrow) {
         if (-not $afterWrite) { [void][Windows.Forms.MessageBox]::Show($plan.Message, 'SD Card Imager') }
         return
@@ -969,19 +1035,19 @@ function Grow-Card($card, [bool]$afterWrite) {
         } else {
             $status.Text = 'Getting the card ready...'; [Windows.Forms.Application]::DoEvents()
             $locks = @(Lock-CardVolumes $card)
-            $disk = [RawDisk]::OpenDisk($card.Number, $true)
+            Log "Opening disk $($card.Number) for writing..."; $disk = [RawDisk]::OpenDisk($card.Number, $true); Log 'Disk open.'
             $say = [Action[string]]{ param($m) $status.Text = $m; [Windows.Forms.Application]::DoEvents() }
             [CardGrower]::Grow($disk, $plan, $say)
             $disk.Flush()
         }
         $ok = $true
     } catch {
-        [void][Windows.Forms.MessageBox]::Show("Growing stopped: $($_.Exception.Message)", 'SD Card Imager')
+        Log "ERROR while growing: $($_.Exception.Message)"; [void][Windows.Forms.MessageBox]::Show("Growing stopped: $($_.Exception.Message)", 'SD Card Imager')
     } finally {
         if ($disk) { $disk.Dispose() }
         foreach ($l in $locks) { $l.Dispose() }
     }
-    try { Update-Disk -Number $card.Number -ErrorAction SilentlyContinue } catch {}
+    Log 'Asking Windows to re-read the card...'; try { Update-Disk -Number $card.Number -ErrorAction SilentlyContinue } catch {}; Log 'Done re-reading.'
     Set-Busy $false
     if ($ok) {
         $status.Text = switch ($plan.Kind) {
@@ -1015,6 +1081,7 @@ function Read-ImageHead([string]$path, [bool]$zipped) {
 
 # ---- image -> card
 $writeBtn.Add_Click({
+    Log 'Write clicked.'
     $card = Selected-Card
     if (-not $card) { return }
     $dlg = New-Object Windows.Forms.OpenFileDialog
@@ -1022,14 +1089,16 @@ $writeBtn.Add_Click({
     $dlg.InitialDirectory = [Environment]::GetFolderPath('MyDocuments')
     if ($dlg.ShowDialog() -ne 'OK') { return }
     $inPath = $dlg.FileName
+    Log "Image picked: $inPath"
     $zipped = $inPath.ToLower().EndsWith('.gz')
     $fileSize = (Get-Item $inPath).Length
 
     # Look at the start of the image: its partition table says how much of the card it needs.
     $status.Text = 'Reading the image...'; [Windows.Forms.Application]::DoEvents()
     $peek = $null
-    try { $peek = Read-ImageHead $inPath $zipped } catch { [void][Windows.Forms.MessageBox]::Show("Couldn't read the image: $($_.Exception.Message)", 'SD Card Imager'); return }
+    Log "Reading the start of the image..."; try { $peek = Read-ImageHead $inPath $zipped } catch { Log "ERROR reading the image: $($_.Exception.Message)"; [void][Windows.Forms.MessageBox]::Show("Couldn't read the image: $($_.Exception.Message)", 'SD Card Imager'); return }
     $imageEnd = [ShrinkPlan]::ImageEnd($peek.Head, $peek.HeadLen)
+    Log "Image start read ($($peek.HeadLen) bytes). Partitions end at $imageEnd bytes; card is $($card.Size) bytes."
     $plan = $null; $fitNote = ''
     $tooBig = ($imageEnd -gt [int64]$card.Size) -or (-not $zipped -and $fileSize -gt [int64]$card.Size)
     if ($tooBig -and $imageEnd -lt 0) {
@@ -1038,6 +1107,7 @@ $writeBtn.Add_Click({
     if ($tooBig) {
         $problem = $null
         $plan = [ShrinkPlan]::Make($peek.Head, $peek.HeadLen, [int64]$card.Size, [ref]$problem)
+        Log "Smaller card check: $(if ($plan) { "fits (shrinks: $($plan.Shrinks), files $($plan.UsedBytes) bytes, $($plan.Moved) clusters to move)" } else { "won't fit: $problem" })"
         if (-not $plan) { [void][Windows.Forms.MessageBox]::Show("This image needs $(Format-Size $imageEnd) but the card has $(Format-Size $card.Size).`n`n$problem", 'SD Card Imager'); $status.Text = ''; return }
         if ($plan.Shrinks) {
             $fitNote = "The image is bigger than this card ($(Format-Size $imageEnd) vs $(Format-Size $card.Size)), but the files in it only take $(Format-Size $plan.UsedBytes), so it fits: the partition will be made $(Format-Size $plan.NewPartBytes) to match the card." + $(if ($plan.Moved) { " Files stored near the end of the image are moved down as it's written." } else { '' }) + "`n`n"
@@ -1048,7 +1118,8 @@ $writeBtn.Add_Click({
     $status.Text = ''
     $msg = "${fitNote}Everything on this card will be replaced by the image:`n`n    $($card.Label)`n`nMake sure it's the right card. Continue?"
     if ($card.Size -gt 300GB) { $msg = "${fitNote}This drive is big for an SD card:`n`n    $($card.Label)`n`nEverything on it will be replaced. Are you SURE it's the card?" }
-    if ([Windows.Forms.MessageBox]::Show($msg, 'SD Card Imager', 'YesNo', 'Warning') -ne 'Yes') { return }
+    if ([Windows.Forms.MessageBox]::Show($msg, 'SD Card Imager', 'YesNo', 'Warning') -ne 'Yes') { Log 'Write cancelled at the confirm box.'; return }
+    Log 'Write confirmed.'
 
     Set-Busy $true; $script:stop = $false
     $locks = @(); $disk = $null; $in = $null; $gz = $null; $ok = $false; $script:grewAfter = $null
@@ -1057,9 +1128,9 @@ $writeBtn.Add_Click({
         $status.Text = 'Getting the card ready...'; [Windows.Forms.Application]::DoEvents()
         foreach ($p in @(Get-Partition -DiskNumber $card.Number -ErrorAction SilentlyContinue)) {
             $v = $p | Get-Volume -ErrorAction SilentlyContinue
-            if ($v -and $v.Path) { $locks += [RawDisk]::LockVolume(($v.Path.TrimEnd('\') -replace '^\\\\\?\\', '\\.\')) }
+            if ($v -and $v.Path) { Log "  Locking volume $($v.DriveLetter) $($v.Path)..."; $locks += [RawDisk]::LockVolume(($v.Path.TrimEnd('\') -replace '^\\\\\?\\', '\\.\')) }
         }
-        $disk = [RawDisk]::OpenDisk($card.Number, $true)
+        Log "Opening disk $($card.Number) for writing..."; $disk = [RawDisk]::OpenDisk($card.Number, $true); Log 'Disk open.'
         $in = [IO.File]::OpenRead($inPath)
         $src = $in
         if ($zipped) { $gz = New-Object IO.Compression.GZipStream($in, [IO.Compression.CompressionMode]::Decompress); $src = $gz }
@@ -1093,19 +1164,19 @@ $writeBtn.Add_Click({
         }
         if ($plan -and -not $script:stop) {
             $status.Text = 'Fitting the partition to the card...'; [Windows.Forms.Application]::DoEvents()
-            $plan.Finish($disk)
+            Log 'Fitting the partition...'; $plan.Finish($disk); Log 'Partition fitted.'
         }
         $disk.Flush()
         $ok = -not $script:stop
     } catch {
-        [void][Windows.Forms.MessageBox]::Show("Writing stopped: $($_.Exception.Message)", 'SD Card Imager')
+        Log "ERROR while writing: $($_.Exception.Message)"; [void][Windows.Forms.MessageBox]::Show("Writing stopped: $($_.Exception.Message)", 'SD Card Imager')
     } finally {
         if ($gz) { $gz.Dispose() }
         if ($in) { $in.Dispose() }
         if ($disk) { $disk.Dispose() }
         foreach ($l in $locks) { $l.Dispose() }
     }
-    try { Update-Disk -Number $card.Number -ErrorAction SilentlyContinue } catch {}
+    Log 'Asking Windows to re-read the card...'; try { Update-Disk -Number $card.Number -ErrorAction SilentlyContinue } catch {}; Log 'Done re-reading.'
     if ($ok) {
         $status.Text = "Complete. Written in $(Format-Time $sw.Elapsed.TotalSeconds). Take the card out and put it back in before using it."
         $bar.Value = 0
@@ -1118,5 +1189,8 @@ $writeBtn.Add_Click({
     if ($script:grewAfter) { $c = $script:grewAfter; $script:grewAfter = $null; Grow-Card $c $true }
 })
 
+$script:lastLoggedGb = -1
 Load-Cards
+Log 'Window open.'
 [void]$form.ShowDialog()
+Log 'Window closed.'

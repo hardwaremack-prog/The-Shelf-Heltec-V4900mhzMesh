@@ -50,6 +50,13 @@ Grow a card to its full size
   - NTFS cards grow with Windows' own resize.
   exFAT and GPT cards aren't grown (the app says so and changes nothing).
 
+Update (top right) checks GitHub for a newer version, installs it and
+restarts. The version number is in the window's title.
+
+If something hangs or fails, look at SD-Card-Imager.log in this folder: it
+lists every step with the time (the run before is kept as
+SD-Card-Imager.old.log).
+
 Only SD cards and USB drives are listed, never the computer's own disks.
 "Stop" ends a save (the unfinished file is deleted) or a write (the card is
 left incomplete: write it again before using it).

@@ -60,6 +60,7 @@ def window(busy=False, bar=0, status='', stop=None, card=CARD):
     w = lambda x, y, wd, ht, cls, inner, extra='': f'<div class="c {cls}" style="left:{x}px;top:{y}px;width:{wd}px;height:{ht}px;{extra}">{inner}</div>'
     parts = [
         f'<div class="c lbl" style="left:16px;top:14px">Save an SD card to an image file, or write an image onto a card.</div>',
+        w(452, 8, 92, 30, 'btn' + d, 'Update'),
         f'<div class="c lbl" style="left:16px;top:52px">Card:</div>',
         w(64, 48, 380, 25, 'combo' + d, f'<span style="overflow:hidden;width:340px;display:block">{esc(card)}</span><svg style="position:absolute;right:6px;top:8px" width="10" height="8" viewBox="0 0 10 8"><path d="M1 2l4 4 4-4" fill="none" stroke="#333" stroke-width="1.2"/></svg>'),
         w(452, 47, 92, 30, 'btn' + d, 'Refresh'),
@@ -73,7 +74,7 @@ def window(busy=False, bar=0, status='', stop=None, card=CARD):
         f'<div class="c chk{d}" style="left:16px;top:300px"><span class="box"></span>Show all drives</div>',
         w(432, 290, 112, 40, 'btn' + ('' if stop_on else ' dis'), 'Stop'),
     ]
-    return f"""<div class="win"><div class="tb">{ICON}<span class="t">SD Card Imager</span>
+    return f"""<div class="win"><div class="tb">{ICON}<span class="t">SD Card Imager 1.3.0</span>
       <div class="btns"><span>&#8211;</span><span class="off">&#9744;</span><span>&#10005;</span></div></div>
       <div class="client">{''.join(parts)}</div></div>"""
 

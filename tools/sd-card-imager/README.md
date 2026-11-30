@@ -54,6 +54,8 @@ Quick mode works on FAT32 cards and on the FAT32 part of any card. Other file sy
 | **Grow to fill card** | Makes the last partition use the whole card. FAT32 grows completely in place, Raspberry Pi (ext4) partitions grow and then need one command on the Pi, and NTFS uses Windows' own resize. Offered automatically after writing an image onto a bigger card. |
 | **Safe card list** | Only SD cards and USB drives are listed, never the computer's own disks. Extra warning for anything over 300 GB. |
 | **Progress and Stop** | Shows how much is done, the speed and the time left. *Stop* ends any save or write. |
+| **Update button** | Checks GitHub for a newer version, installs it in place and restarts. The version number is in the window's title. |
+| **Step-by-step log** | Every run writes `SD-Card-Imager.log` next to the app (the run before is kept as `SD-Card-Imager.old.log`), so if something hangs or fails you can see the exact step. |
 | **Nothing to install** | Plain PowerShell with Windows Forms, built into Windows 10 and 11. |
 
 ## Saving a card
@@ -118,6 +120,8 @@ Keep the image you wrote until you've checked the grown card, just in case.
 
 - *Stop* ends a save (the unfinished file is deleted) or a write (the card is left incomplete: write it again before using it).
 - If the card is "in use", close any Explorer windows or programs showing files on it and try again.
+- **Updating:** click **Update** (top right). If there's a newer version it asks first, then restarts with the new one.
+- **If it hangs or fails:** send the `SD-Card-Imager.log` file from the app's folder. It lists each step with the time, so the last line shows where it stopped.
 - If no card shows up, the status line lists every disk Windows sees. Some built-in card readers don't call themselves removable: tick **Show all drives**.
 
 ## Files

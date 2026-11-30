@@ -1,6 +1,6 @@
 # SD Card Imager
 
-A small Windows app that **saves a whole SD card to one image file**, **writes an image back onto a card**, and **grows a card to its full size** after you've copied a small card onto a bigger one.
+A small Windows app that **saves a whole SD card to one image file**, **writes an image back onto a card** (even a **smaller** card, when the files fit), and **grows a card to its full size** after you've copied a small card onto a bigger one.
 
 It's fast 🏎️ because it skips a card's empty space instead of copying every byte.
 
@@ -14,6 +14,7 @@ Windows 10 or 11. Nothing to install: it's one PowerShell script and a launcher.
 
 - **Backing up a card** before you try something risky: a new OS, an update, an experiment. Save the card, and if it goes wrong, write the image back.
 - **Copying one card to another**: save the old card, then write the image onto the new one.
+- **Moving to a smaller card**: put a 32 GB card's image onto a 16 GB card, as long as the files on it fit.
 - **Moving to a bigger card**: write a 32 GB card's image onto a 128 GB card, then click **Grow to fill card** so the extra space can be used.
 - **Raspberry Pi cards**: keep a ready-to-go image of a set-up Pi (apps installed, Wi-Fi set) and write it onto new cards in a few minutes.
 - **The Shelf's microSD card**: back up the board's card (music, pictures, files) or move it to a bigger card.
@@ -49,6 +50,7 @@ Quick mode works on FAT32 cards and on the FAT32 part of any card. Other file sy
 | **Save a card to an image** | Exact copy as `.img`, or compressed `.img.gz` where empty space takes almost nothing (a 32 GB card holding 3 GB makes an image of about 3 GB). |
 | **Quick mode** | On FAT32 cards it reads the card's own map of used space and skips the empty parts, both when saving and when writing. Much faster on cards that aren't full (see [Why it's fast](#why-its-fast)). |
 | **Write an image to a card** | Takes `.img` and `.img.gz` files. Checks that the image fits, and asks you to confirm the card first. |
+| **Write onto a smaller card** | If the image is bigger than the card but the extra is only empty space, it still goes on: FAT32 partitions are made to fit the card, and files stored near the end are moved down as it's written. |
 | **Grow to fill card** | Makes the last partition use the whole card. FAT32 grows completely in place, Raspberry Pi (ext4) partitions grow and then need one command on the Pi, and NTFS uses Windows' own resize. Offered automatically after writing an image onto a bigger card. |
 | **Safe card list** | Only SD cards and USB drives are listed, never the computer's own disks. Extra warning for anything over 300 GB. |
 | **Progress and Stop** | Shows how much is done, the speed and the time left. *Stop* ends any save or write. |
@@ -70,7 +72,18 @@ Quick mode works on FAT32 cards and on the FAT32 part of any card. Other file sy
 
 ![Writing an image onto a card](../../docs/screenshots/sd-imager-writing.png)
 
-The new card must be at least as big as the one the image came from. If it's bigger, see the next section.
+If the new card is bigger, see [Growing a card to its full size](#growing-a-card-to-its-full-size).
+
+## Writing onto a smaller card
+
+A 32 GB image can go onto a 16 GB card, as long as the files in it fit. When the image is bigger than the card, the app reads the image's file table **before touching the card** and tells you what will happen:
+
+![Writing a 32 GB image onto a 16 GB card](../../docs/screenshots/sd-imager-smaller-ask.png)
+
+- **FAT32 images** (The Shelf's card, cameras, plain storage): the partition is made to match the card. Any files stored near the end of the image, past where the card ends, are moved down into free space as the image is written, and the folders are updated to match. Your files come out exactly the same.
+- **Unused space at the end of an image** (outside any partition) is simply left off.
+- **Raspberry Pi images**: the Linux partition can't be shrunk from Windows, so the app says so and changes nothing. Use a card at least as big as the image, or shrink the image on a Pi or Linux computer first (for example with PiShrink).
+- If the files themselves don't fit, the app tells you how much they take and changes nothing.
 
 ## Growing a card to its full size
 

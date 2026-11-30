@@ -4,6 +4,8 @@
 #
 # Only SD cards and USB drives are listed (never the computer's own disks). Images are saved as
 # .img (exact copy) or .img.gz (compressed: empty space shrinks to almost nothing).
+# An image can also go onto a SMALLER card when the part that doesn't fit is only empty space
+# (FAT32: files near the end are moved down as it's written).
 # "Grow to fill card" makes the last partition use the whole card after a smaller card's image
 # was written onto a bigger one (FAT32 and NTFS fully; a Pi's ext4 partition then needs one
 # command on the Pi).
@@ -168,15 +170,17 @@ public class HeadCollector {
     MemoryStream ms = new MemoryStream();
     public FatMap Map;
     public bool Done;
+    public byte[] Head; public long HeadLen;                            // the first bytes, kept for ShrinkPlan
     public void Add(byte[] b, int n) {
         if (Done) return;
         ms.Write(b, 0, n);
         byte[] buf = ms.GetBuffer(); long len = ms.Length;
         long part; bool others;
         long need = FatMap.BytesNeeded(buf, len, out part, out others);
-        if (need < 0 || len > (1L << 30)) { Done = true; ms = null; return; }
-        if (need <= len) { Map = FatMap.Build(buf, len); Done = true; ms = null; }
+        if (need < 0 || len > (1L << 30)) { Finish(buf, len); return; }
+        if (need <= len) { Map = FatMap.Build(buf, len); Finish(buf, len); }
     }
+    void Finish(byte[] buf, long len) { Head = buf; HeadLen = len; Done = true; ms = null; }
 }
 // Makes the last partition on a card fill the whole card, after a smaller card's image was
 // written onto a bigger one. (Plain C# 5 so Windows PowerShell 5.1 can compile it.)
@@ -455,6 +459,236 @@ public static class CardGrower {
                 }
             }
         }
+    }
+}
+// Writing an image onto a SMALLER card, when the part that doesn't fit is only empty space.
+// Works when the image's last partition is FAT32: any files stored past the card's end are
+// written into free space lower down as the image streams past, then the file tables, folders,
+// volume header and partition table are fixed up so the partition ends where the card ends.
+public class ShrinkPlan {
+    const int SECTOR = 512;
+    const uint EOC_MIN = 0x0FFFFFF8, BAD = 0x0FFFFFF7;
+    public long ImageBytes, CardBytes, UsedBytes, NewPartBytes;
+    public int Moved;
+    int entry; long ps, fatStart, dataStart, cs, fatSz, oldN, newN, newTot, oldDataEnd;
+    int spc, rsvd, nf, fsInfo, bkBoot; uint root;
+    uint[] fat;
+    Dictionary<long, long> reloc = new Dictionary<long, long>();
+
+    static uint U32(byte[] b, long o) { return (uint)(b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)); }
+    static int U16(byte[] b, long o) { return b[o] | (b[o + 1] << 8); }
+    static void P32(byte[] b, int o, uint v) { b[o] = (byte)v; b[o + 1] = (byte)(v >> 8); b[o + 2] = (byte)(v >> 16); b[o + 3] = (byte)(v >> 24); }
+    static bool IsFat32(byte[] b, long o, long len) {
+        return o + 512 <= len && b[o + 510] == 0x55 && b[o + 511] == 0xAA && b[o + 82] == 'F' && b[o + 83] == 'A' && b[o + 84] == 'T' && b[o + 85] == '3' && b[o + 86] == '2';
+    }
+    static string Gb(long bytes) { return (bytes / 1073741824.0).ToString("0.0") + " GB"; }
+
+    // Where the image's partitions end (bytes), from its first sector. -1 if it can't tell.
+    public static long ImageEnd(byte[] b, long len) {
+        if (len < 512 || b[510] != 0x55 || b[511] != 0xAA) return -1;
+        if (IsFat32(b, 0, len)) return (long)U32(b, 32) * SECTOR;
+        long end = 0;
+        for (int i = 0; i < 4; i++) {
+            int e = 446 + 16 * i; byte t = b[e + 4];
+            if (t == 0) continue;
+            if (t == 0xEE) return -1;
+            end = Math.Max(end, ((long)U32(b, e + 8) + U32(b, e + 12)) * SECTOR);
+        }
+        return end > 0 ? end : -1;
+    }
+
+    static T Fail<T>(out string problem, string why) where T : class { problem = why; return null; }
+
+    // head: the image's first bytes (as HeadCollector gathered them). null + a reason if it can't be done.
+    public static ShrinkPlan Make(byte[] b, long len, long cardBytes, out string problem) {
+        problem = null;
+        long cardSectors = cardBytes / SECTOR;
+        long imageEnd = ImageEnd(b, len);
+        if (imageEnd < 0) return Fail<ShrinkPlan>(out problem, "This image has a partition table this app can't shrink (GPT or unknown), so it needs a card at least as big as the image.");
+        ShrinkPlan p = new ShrinkPlan(); p.ImageBytes = imageEnd; p.CardBytes = cardBytes;
+        long start, oldTot;
+        if (IsFat32(b, 0, len)) { p.entry = -1; start = 0; oldTot = U32(b, 32); }
+        else {
+            p.entry = -1; start = 0; oldTot = 0; int crossing = 0;
+            for (int i = 0; i < 4; i++) {
+                int e = 446 + 16 * i; byte t = b[e + 4];
+                if (t == 0) continue;
+                long st = U32(b, e + 8), sz = U32(b, e + 12);
+                if (st + sz <= cardSectors) continue;
+                crossing++;
+                if (t == 0x05 || t == 0x0F || t == 0x85) return Fail<ShrinkPlan>(out problem, "This image has an extended partition that runs past the end of this card; it can't be shrunk.");
+                if (t == 0x83) return Fail<ShrinkPlan>(out problem, "This image's Linux (Raspberry Pi) partition runs past the end of this card, and Windows can't shrink Linux partitions.\n\nUse a card at least " + Gb(imageEnd) + ", or shrink the image on a Pi or Linux computer first (for example with PiShrink).");
+                if (t != 0x0B && t != 0x0C) return Fail<ShrinkPlan>(out problem, "The image's last partition (type " + t.ToString("X2") + ") runs past the end of this card, and only FAT32 partitions can be shrunk to fit.");
+                p.entry = i; start = st; oldTot = sz;
+            }
+            if (crossing == 0) return p;                                    // only unpartitioned space is past the end
+            if (crossing > 1) return Fail<ShrinkPlan>(out problem, "More than one partition runs past the end of this card.");
+        }
+        p.ps = start * SECTOR;
+        if (!IsFat32(b, p.ps, len)) return Fail<ShrinkPlan>(out problem, "The image's last partition says FAT32 but isn't readable as FAT32.");
+        if (U16(b, p.ps + 11) != SECTOR) return Fail<ShrinkPlan>(out problem, "This FAT32 partition uses an unusual sector size; it can't be shrunk.");
+        p.spc = b[p.ps + 13]; p.rsvd = U16(b, p.ps + 14); p.nf = b[p.ps + 16];
+        p.fatSz = U32(b, p.ps + 36); p.root = U32(b, p.ps + 44);
+        p.fsInfo = U16(b, p.ps + 48); p.bkBoot = U16(b, p.ps + 50);
+        if (p.spc == 0 || p.nf == 0 || p.fatSz == 0) return Fail<ShrinkPlan>(out problem, "The image's FAT32 header doesn't make sense.");
+        p.cs = (long)p.spc * SECTOR;
+        p.fatStart = p.ps + (long)p.rsvd * SECTOR;
+        p.dataStart = p.fatStart + p.nf * p.fatSz * SECTOR;
+        if (len < p.dataStart) return Fail<ShrinkPlan>(out problem, "Couldn't read the image's file table (only the FAT32 partition the app looks at first can be shrunk).");
+        p.oldN = (oldTot - p.rsvd - p.nf * p.fatSz) / p.spc;
+        p.oldDataEnd = p.dataStart + p.oldN * p.cs;
+        p.newTot = cardSectors - start; p.newTot -= p.newTot % 2048;
+        long fixedPart = p.rsvd + p.nf * p.fatSz;
+        if (p.newTot <= fixedPart + p.spc) return Fail<ShrinkPlan>(out problem, "This card is too small for this image.");
+        p.newN = Math.Min(p.oldN, (p.newTot - fixedPart) / p.spc);
+        if (p.newN < 65525) return Fail<ShrinkPlan>(out problem, "This card would be too small for a FAT32 partition with this image's settings.");
+        p.NewPartBytes = p.newTot * SECTOR;
+
+        p.fat = new uint[p.oldN + 2];
+        for (long c = 0; c < p.fat.Length; c++) p.fat[c] = U32(b, p.fatStart + c * 4) & (c < 2 ? 0xFFFFFFFF : 0x0FFFFFFF);
+        long used = 0;
+        for (long c = 2; c < p.oldN + 2; c++) {
+            uint v = p.fat[c];
+            if (v == 0) continue;
+            if (v != BAD) used++;
+            if (v < EOC_MIN && v != BAD && (v < 2 || v >= p.oldN + 2)) return Fail<ShrinkPlan>(out problem, "The image's file table has a broken chain (cluster " + c + "). Run a disk check on the original card first.");
+        }
+        p.UsedBytes = used * p.cs + (p.dataStart - p.ps);
+        // free spots below the new end for the clusters past it
+        long freeAt = 2;
+        for (long c = p.newN + 2; c < p.oldN + 2; c++) {
+            uint v = p.fat[c];
+            if (v == 0 || v == BAD) continue;
+            while (freeAt < p.newN + 2 && p.fat[freeAt] != 0) freeAt++;
+            if (freeAt >= p.newN + 2)
+                return Fail<ShrinkPlan>(out problem, "The files in this image take " + Gb(p.UsedBytes) + ", more than fits on this card (" + Gb(p.NewPartBytes) + " for the partition).");
+            p.reloc[c] = freeAt++;
+        }
+        p.Moved = p.reloc.Count;
+        return p;
+    }
+
+    public bool Shrinks { get { return newN > 0; } }
+
+    long Map(long c) { long n; return reloc.TryGetValue(c, out n) ? n : c; }
+    bool Used(long c) { return c >= 2 && c < oldN + 2 && fat[c] != 0 && fat[c] != BAD; }
+
+    // Writes one chunk of the image (at image offset off) onto the card.
+    public void WriteChunk(Stream disk, long off, byte[] buf, int n, bool quick) {
+        long end = off + n;
+        long runDest = -1, runSrc = 0; int runLen = 0;
+        long pos = off;
+        while (pos < end) {
+            long dest = -1, pieceEnd;
+            if (!Shrinks) {                                                 // only empty, unpartitioned space past the card
+                if (pos < CardBytes) { pieceEnd = Math.Min(end, CardBytes); dest = pos; } else pieceEnd = end;
+            } else if (pos < dataStart) { pieceEnd = Math.Min(end, dataStart); dest = pos; }
+            else if (pos < oldDataEnd) {
+                long c = 2 + (pos - dataStart) / cs;
+                long cEnd = dataStart + (c - 1) * cs;
+                pieceEnd = Math.Min(end, cEnd);
+                if (c < newN + 2) { if (!quick || Used(c)) dest = pos; }
+                else if (Used(c)) dest = dataStart + (Map(c) - 2) * cs + (pos - (dataStart + (c - 2) * cs));
+            } else pieceEnd = end;                                          // past the clusters: nothing to keep
+            int len = (int)(pieceEnd - pos);
+            if (dest >= 0 && runLen > 0 && dest == runDest + runLen) runLen += len;
+            else {
+                if (runLen > 0) { disk.Seek(runDest, SeekOrigin.Begin); disk.Write(buf, (int)runSrc, runLen); }
+                runLen = dest >= 0 ? len : 0; runDest = dest; runSrc = pos - off;
+            }
+            pos = pieceEnd;
+        }
+        if (runLen > 0) { disk.Seek(runDest, SeekOrigin.Begin); disk.Write(buf, (int)runSrc, runLen); }
+    }
+
+    static byte[] ReadAt(Stream s, long o, int n) {
+        byte[] b = new byte[n]; s.Seek(o, SeekOrigin.Begin); int got = 0;
+        while (got < n) { int r = s.Read(b, got, n - got); if (r <= 0) throw new IOException("The card stopped answering."); got += r; }
+        return b;
+    }
+    static void WriteAt(Stream s, long o, byte[] b, int n) { s.Seek(o, SeekOrigin.Begin); s.Write(b, 0, n); s.Flush(); }
+
+    // After the whole image is written: new file tables, folders, headers and partition size.
+    public void Finish(Stream disk) {
+        if (!Shrinks) { disk.Flush(); return; }
+        uint[] nfat = new uint[newN + 2];
+        nfat[0] = fat[0]; nfat[1] = fat[1];
+        long used = 0;
+        for (long c = 2; c < oldN + 2; c++) {
+            uint v = fat[c];
+            if (v == 0) continue;
+            if (c >= newN + 2 && v == BAD) continue;
+            uint nv = (v >= EOC_MIN || v == BAD) ? v : (uint)Map(v);
+            nfat[Map(c)] = nv; used++;
+        }
+        long tableBytes = fatSz * SECTOR;
+        byte[] tbuf = new byte[4 << 20];
+        for (int copy = 0; copy < nf; copy++)
+            for (long done = 0; done < tableBytes; done += tbuf.Length) {
+                int len = (int)Math.Min(tbuf.Length, tableBytes - done);
+                Array.Clear(tbuf, 0, len);
+                for (int i = 0; i < len / 4; i++) { long ent = done / 4 + i; if (ent >= nfat.Length) break; P32(tbuf, i * 4, nfat[ent]); }
+                WriteAt(disk, fatStart + copy * tableBytes + done, tbuf, len);
+            }
+
+        if (reloc.Count > 0) {                                              // folders: point at the moved clusters
+            Dictionary<long, bool> seen = new Dictionary<long, bool>();
+            Queue<long> todo = new Queue<long>();
+            todo.Enqueue(Map(root));
+            while (todo.Count > 0) {
+                long first = todo.Dequeue();
+                if (first < 2 || first >= newN + 2 || seen.ContainsKey(first)) continue;
+                seen[first] = true;
+                bool ended = false;
+                Dictionary<long, bool> inChain = new Dictionary<long, bool>();
+                for (long c = first; !ended && c >= 2 && c < newN + 2 && !inChain.ContainsKey(c); ) {
+                    inChain[c] = true;
+                    long where = dataStart + (c - 2) * cs;
+                    byte[] d = ReadAt(disk, where, (int)cs);
+                    bool changed = false;
+                    for (int o = 0; o < cs; o += 32) {
+                        if (d[o] == 0) { ended = true; break; }
+                        if (d[o] == 0xE5 || d[o + 11] == 0x0F) continue;
+                        long cl = (long)(((uint)U16(d, o + 20) << 16) | (uint)U16(d, o + 26));
+                        if (cl == 0) continue;
+                        long nc = Map(cl);
+                        if (nc != cl) {
+                            d[o + 20] = (byte)(nc >> 16); d[o + 21] = (byte)(nc >> 24);
+                            d[o + 26] = (byte)nc; d[o + 27] = (byte)(nc >> 8);
+                            changed = true;
+                        }
+                        if ((d[o + 11] & 0x10) != 0 && (d[o + 11] & 0x08) == 0 && d[o] != '.') todo.Enqueue(nc);
+                    }
+                    if (changed) WriteAt(disk, where, d, (int)cs);
+                    uint v = nfat[c];
+                    if (v == 0 || v >= EOC_MIN || v == BAD) break;
+                    c = v;
+                }
+            }
+        }
+
+        int[] heads = (bkBoot > 0 && bkBoot < rsvd) ? new int[] { 0, bkBoot } : new int[] { 0 };
+        foreach (int h in heads) {
+            byte[] bs = ReadAt(disk, ps + (long)h * SECTOR, SECTOR);
+            P32(bs, 32, (uint)newTot); P32(bs, 44, (uint)Map(root));
+            WriteAt(disk, ps + (long)h * SECTOR, bs, SECTOR);
+            int fi = h + fsInfo;
+            if (fsInfo > 0 && fi < rsvd) {
+                byte[] f = ReadAt(disk, ps + (long)fi * SECTOR, SECTOR);
+                if (U32(f, 0) == 0x41615252 && U32(f, 484) == 0x61417272) {
+                    P32(f, 488, (uint)(newN - used)); P32(f, 492, 0xFFFFFFFF);
+                    WriteAt(disk, ps + (long)fi * SECTOR, f, SECTOR);
+                }
+            }
+        }
+        if (entry >= 0) {
+            byte[] mbr = ReadAt(disk, 0, SECTOR);
+            int e = 446 + 16 * entry;
+            P32(mbr, e + 12, (uint)newTot);
+            mbr[e + 5] = 0xFE; mbr[e + 6] = 0xFF; mbr[e + 7] = 0xFF;
+            WriteAt(disk, 0, mbr, SECTOR);
+        }
+        disk.Flush();
     }
 }
 '@
@@ -760,6 +994,25 @@ function Grow-Card($card, [bool]$afterWrite) {
 
 $growBtn.Add_Click({ $card = Selected-Card; if ($card) { Grow-Card $card $false } })
 
+# Reads the start of an image (up to its file table) without writing anything
+function Read-ImageHead([string]$path, [bool]$zipped) {
+    $in = [IO.File]::OpenRead($path); $gz = $null
+    try {
+        $src = $in
+        if ($zipped) { $gz = New-Object IO.Compression.GZipStream($in, [IO.Compression.CompressionMode]::Decompress); $src = $gz }
+        $hc = New-Object HeadCollector
+        $buf = New-Object byte[] $CHUNK
+        while (-not $hc.Done) {
+            $n = Read-Full $src $buf $CHUNK
+            if ($n -le 0) { break }
+            $hc.Add($buf, $n)
+            [Windows.Forms.Application]::DoEvents()
+        }
+        if (-not $hc.Head) { throw 'the image is empty or too short.' }
+        $hc
+    } finally { if ($gz) { $gz.Dispose() }; $in.Dispose() }
+}
+
 # ---- image -> card
 $writeBtn.Add_Click({
     $card = Selected-Card
@@ -771,11 +1024,30 @@ $writeBtn.Add_Click({
     $inPath = $dlg.FileName
     $zipped = $inPath.ToLower().EndsWith('.gz')
     $fileSize = (Get-Item $inPath).Length
-    if (-not $zipped -and $fileSize -gt $card.Size) {
-        [void][Windows.Forms.MessageBox]::Show("That image ($(Format-Size $fileSize)) is bigger than this card ($(Format-Size $card.Size)). Use a card at least as big as the one it came from.", 'SD Card Imager'); return
+
+    # Look at the start of the image: its partition table says how much of the card it needs.
+    $status.Text = 'Reading the image...'; [Windows.Forms.Application]::DoEvents()
+    $peek = $null
+    try { $peek = Read-ImageHead $inPath $zipped } catch { [void][Windows.Forms.MessageBox]::Show("Couldn't read the image: $($_.Exception.Message)", 'SD Card Imager'); return }
+    $imageEnd = [ShrinkPlan]::ImageEnd($peek.Head, $peek.HeadLen)
+    $plan = $null; $fitNote = ''
+    $tooBig = ($imageEnd -gt [int64]$card.Size) -or (-not $zipped -and $fileSize -gt [int64]$card.Size)
+    if ($tooBig -and $imageEnd -lt 0) {
+        [void][Windows.Forms.MessageBox]::Show("That image ($(Format-Size $fileSize)) is bigger than this card ($(Format-Size $card.Size)), and its partition table isn't one this app can shrink. Use a card at least as big as the one it came from.", 'SD Card Imager'); $status.Text = ''; return
     }
-    $msg = "Everything on this card will be replaced by the image:`n`n    $($card.Label)`n`nMake sure it's the right card. Continue?"
-    if ($card.Size -gt 300GB) { $msg = "This drive is big for an SD card:`n`n    $($card.Label)`n`nEverything on it will be replaced. Are you SURE it's the card?" }
+    if ($tooBig) {
+        $problem = $null
+        $plan = [ShrinkPlan]::Make($peek.Head, $peek.HeadLen, [int64]$card.Size, [ref]$problem)
+        if (-not $plan) { [void][Windows.Forms.MessageBox]::Show("This image needs $(Format-Size $imageEnd) but the card has $(Format-Size $card.Size).`n`n$problem", 'SD Card Imager'); $status.Text = ''; return }
+        if ($plan.Shrinks) {
+            $fitNote = "The image is bigger than this card ($(Format-Size $imageEnd) vs $(Format-Size $card.Size)), but the files in it only take $(Format-Size $plan.UsedBytes), so it fits: the partition will be made $(Format-Size $plan.NewPartBytes) to match the card." + $(if ($plan.Moved) { " Files stored near the end of the image are moved down as it's written." } else { '' }) + "`n`n"
+        } else {
+            $fitNote = "The image file is bigger than this card, but the extra part is unused space outside its partitions, so it's left off.`n`n"
+        }
+    }
+    $status.Text = ''
+    $msg = "${fitNote}Everything on this card will be replaced by the image:`n`n    $($card.Label)`n`nMake sure it's the right card. Continue?"
+    if ($card.Size -gt 300GB) { $msg = "${fitNote}This drive is big for an SD card:`n`n    $($card.Label)`n`nEverything on it will be replaced. Are you SURE it's the card?" }
     if ([Windows.Forms.MessageBox]::Show($msg, 'SD Card Imager', 'YesNo', 'Warning') -ne 'Yes') { return }
 
     Set-Busy $true; $script:stop = $false
@@ -801,6 +1073,13 @@ $writeBtn.Add_Click({
             if ($n -le 0) { break }
             $pad = ($n % 512)
             if ($pad) { [Array]::Clear($buf, $n, 512 - $pad); $n += 512 - $pad }   # cards take whole sectors
+            if ($plan) {
+                # bigger image, smaller card: the plan decides what goes where
+                $plan.WriteChunk($disk, $done, $buf, $n, $quick.Checked)
+                $done += $n
+                Show-Progress ($(if ($zipped) { $in.Position } else { $done })) ($(if ($zipped) { $fileSize } else { $total })) $sw 'Writing'
+                continue
+            }
             $head.Add($buf, $n)
             if ($head.Map -and -not $head.Map.Needed($done, $n)) {
                 # empty space in the image: skip it on the card too
@@ -811,6 +1090,10 @@ $writeBtn.Add_Click({
             }
             $done += $n
             Show-Progress ($(if ($zipped) { $in.Position } else { $done })) ($(if ($zipped) { $fileSize } else { $total })) $sw 'Writing'
+        }
+        if ($plan -and -not $script:stop) {
+            $status.Text = 'Fitting the partition to the card...'; [Windows.Forms.Application]::DoEvents()
+            $plan.Finish($disk)
         }
         $disk.Flush()
         $ok = -not $script:stop

@@ -77,11 +77,13 @@ def window(busy=False, bar=0, status='', stop=None, card=CARD):
       <div class="btns"><span>&#8211;</span><span class="off">&#9744;</span><span>&#10005;</span></div></div>
       <div class="client">{''.join(parts)}</div></div>"""
 
-def msgbox(text_html, left, top, width):
+def msgbox(text_html, left, top, width, icon='?'):
     return f"""<div class="mb" style="left:{left}px;top:{top}px;width:{width}px">
       <div class="tb"><span class="t" style="margin-left:10px">SD Card Imager</span><div class="btns"><span>&#10005;</span></div></div>
-      <div class="body"><div class="q">?</div><div class="text">{text_html}</div></div>
+      <div class="body">{ICON_WARN if icon == '!' else '<div class="q">?</div>'}<div class="text">{text_html}</div></div>
       <div class="foot"><div class="btn def">Yes</div><div class="btn">No</div></div></div>"""
+
+ICON_WARN = '<svg width="32" height="32" viewBox="0 0 32 32" style="flex:none"><path d="M16 2 L31 29 H1 Z" fill="#ffc83d" stroke="#c99500" stroke-width="1"/><rect x="14.6" y="11" width="2.8" height="10" fill="#000"/><rect x="14.6" y="23" width="2.8" height="2.8" fill="#000"/></svg>'
 
 def page(inner): return f'<!doctype html><html><head><style>{CSS}</style></head><body><div class="stage" id="s">{inner}</div></body></html>'
 
@@ -108,6 +110,12 @@ DIAGRAM = """
  </div>
 </div>"""
 
+SMALLER = ("The image is bigger than this card (29.7 GB vs 14.8 GB), but the files in it only take 3.1 GB, so it fits: "
+           "the partition will be made 14.8 GB to match the card. Files stored near the end of the image are moved down as it's written.\n\n"
+           "Everything on this card will be replaced by the image:\n\n    Disk 2: Generic STORAGE DEVICE USB Device, 14.8 GB, USB  (E:)\n\n"
+           "Make sure it's the right card. Continue?")
+CARD16 = 'Disk 2: Generic STORAGE DEVICE USB Device, 14.8 GB, USB  (E:)'
+
 shots = {
     'main': window(status='Pick the card, then save it or write an image to it.'),
     'saving': window(busy=True, bar=0.384, status='Saving (only the 3.1 GB in use) 11.4 GB of 29.7 GB  -  86 MB/s  -  about 4 min left'),
@@ -115,6 +123,7 @@ shots = {
     'grow-ask': overlay(msgbox(esc(GROW_FAT), 60, 110, 460)),
     'grow-working': window(busy=True, stop=False, status='Moving 672 clusters out of the way...'),
     'grow-done': window(status='Done: the card now uses all 119.1 GB. Take it out and put it back in before using it.'),
+    'smaller-ask': f'<div style="position:relative">{window(status="", card=CARD16)}{msgbox(esc(SMALLER), 30, 40, 520, icon="!")}</div>',
     'grow-pi': overlay(msgbox(esc(GROW_PI).replace('&lt;span class=&quot;cmd&quot;&gt;', '<span class="cmd">').replace('&lt;/span&gt;', '</span>'), 50, 60, 480)),
 }
 

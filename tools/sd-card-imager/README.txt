@@ -27,9 +27,13 @@ Write an image onto a card
   2. Click "Write image to card..." and pick the .img or .img.gz file.
   3. When it's done, take the card out and put it back in.
   With Quick ticked, empty space is skipped on the new card too.
-  The new card must be at least as big as the one the image came from.
   A bigger card works: when the write finishes, the app offers to grow the
   card so the extra space gets used (see below).
+  A smaller card works too, as long as the files fit: for FAT32 images the
+  partition is made to match the card, and files stored near the end of the
+  image are moved down as it's written. The app checks this before touching
+  the card. (Raspberry Pi images can't be shrunk from Windows: use a card at
+  least as big as the image.)
 
 Grow a card to its full size
   After writing a 32 GB image onto a 128 GB card, the card still looks like

@@ -303,6 +303,38 @@ if board == "ESP32":
               "document.head.appendChild(s)})();</script>")
     t = t[:old.start()] + loader + t[old.end():]
     if "vendor/pdfjs/" in t: sys.exit("pack_www: index.html still points at vendor/pdfjs -- update the ESP32 CDN switch")
+
+    # Fewer files at once: a plain ESP32 has no PSRAM, and each file the browser is downloading
+    # holds about 10 KB of its memory. The page's 8 scripts and 2 stylesheets came down 6 at a
+    # time, which (with finding other Shelves running on a home Wi-Fi) ran it out of memory: the
+    # board stopped answering, or restarted, leaving a blank Shelf. Here each run of scripts in a row
+    # becomes one file (same order, so it behaves the same), and the two stylesheets one.
+    def bundle_scripts(html):
+        n = 0
+        def one(m):
+            nonlocal n
+            srcs = re.findall(r'<script src="([^":]+)"></script>', m.group(0))
+            if len(srcs) < 2: return m.group(0)
+            name = f"bundle{n}.js"; n += 1
+            parts = []
+            for s in srcs:
+                f = stage / s
+                if not f.exists(): sys.exit(f"pack_www: index.html loads {s}, which isn't there")
+                parts.append(f"/* ---- {s} */\n" + f.read_text(encoding="utf-8").rstrip() + "\n;")
+                f.unlink()
+            (stage / name).write_text("\n".join(parts) + "\n", encoding="utf-8")
+            return f'<script src="{name}"></script>'
+        return re.sub(r'(?:<script src="[^":]+"></script>\s*){2,}', one, html)
+    t = bundle_scripts(t)
+    css = re.findall(r'<link rel="stylesheet" href="([^":]+)">', t)
+    if len(css) >= 2:
+        (stage / "shelf.css").write_text("\n".join((stage / c).read_text(encoding="utf-8") for c in css), encoding="utf-8")
+        for c in css: (stage / c).unlink()
+        seen = []        # the combined file goes where the first one was, so the order in <head> stays the same
+        def css_tag(m):
+            seen.append(1)
+            return '<link rel="stylesheet" href="shelf.css">\n' if len(seen) == 1 else ''
+        t = re.sub(r'<link rel="stylesheet" href="[^":]+">\n?', css_tag, t)
     ix.write_text(t, encoding="utf-8")
 
 try:
@@ -313,7 +345,7 @@ except Exception:
 
 # ---- every script must at least parse (a broken one leaves the page blank on the board)
 if shutil.which("node"):
-    for js in ("app.js", "board.js", "midi.js"):
+    for js in ("app.js", "board.js", "midi.js", *sorted(p.name for p in stage.glob("bundle*.js"))):
         f = stage / js
         if f.exists():
             r = subprocess.run(["node", "--check", str(f)], capture_output=True, text=True)

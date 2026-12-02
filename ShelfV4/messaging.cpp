@@ -264,10 +264,22 @@ static void messagingTask(void*) {
     bool pageBusy = msSinceWeb() < 8000;
     bool due = lastScanAt == 0 ? now - bootAt > 4000 : now - lastScanAt > every;
     bool overdue = lastScanAt == 0 ? now - bootAt > 60000 : now - lastScanAt > 2 * every;
+#if defined(SHELF_ESP32)
+    // A plain ESP32 has no PSRAM: loading The Shelf's page takes about 60 KB, and a look around or
+    // a check-in on top of that (sockets, an HTTP request) used to run it out, so the board stopped
+    // answering or restarted. Here they wait while memory is short (a page loading), and the full
+    // look around only runs when asked (Messaging's search); hellos still find Shelves.
+    // (Not "while pages load": an open page asks something every few seconds, so that's always.)
+    bool lowMem = ESP.getFreeHeap() < 75000 || ESP.getMaxAllocHeap() < 32000;
+    if (scanRequested && !lowMem) { scanRequested = false; scanNetwork(); lastScanAt = millis(); }
+    if (!lowMem && now - lastCheck > (rest ? 30000u : 10000u)) { checkInWithKnown(); lastCheck = millis(); }
+    (void)due; (void)overdue; (void)pageBusy;
+#else
     if (scanRequested || (due && (!pageBusy || overdue))) {
       scanRequested = false; scanNetwork(); lastScanAt = millis();
     }
     if (now - lastCheck > (rest ? 30000u : 5000u)) { checkInWithKnown(); lastCheck = millis(); }
+#endif
     saveKnownIfDue();
     vTaskDelay(pdMS_TO_TICKS(40));
   }

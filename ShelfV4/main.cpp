@@ -278,7 +278,7 @@ static void drawStatusPage() {
   } else {
     oled.drawStr(0, 24, "Connecting Wi-Fi...");
     oled.drawStr(0, 35, wifiSSID.c_str());
-    bottom = BOARD_NAME " v" FW_VERSION;
+    bottom = BOARD_NAME;                           // (the version is drawn bottom right)
   }
   if (storeTotal) {
     int w = (int)((storeUsed * 62ULL) / storeTotal);
@@ -288,7 +288,10 @@ static void drawStatusPage() {
     oled.drawStr(128 - oled.getStrWidth(fr.c_str()), 46, fr.c_str());
   }
   // what the two buttons do (EN/RST is a hardware reset: it restarts the board the moment it's pressed)
+  const char* ver = "v" FW_VERSION;                 // the firmware version, small, bottom right
   if (oledInline) {                                 // EN is past the bottom-right corner
+    oled.setFont(u8g2_font_4x6_tf);                 // (the button hints aren't drawn here: the row above is free)
+    oled.drawStr(128 - oled.getStrWidth(ver), 53, ver);
     oled.setFont(u8g2_font_5x7_tf);                 // a bit smaller, to leave room for "EN restart"
     int bw = oled.getStrWidth(bottom.c_str());
     oled.drawStr(0, 62, bottom.c_str());
@@ -304,7 +307,10 @@ static void drawStatusPage() {
   const char* keys = "RST restart \xC2\xB7 PRG 1x hold 2x next";
 #endif
   oled.drawUTF8((128 - oled.getUTF8Width(keys)) / 2, 53, keys);
-  oled.setFont(u8g2_font_6x10_tf);
+  int vw = oled.getStrWidth(ver);
+  oled.drawStr(128 - vw, 62, ver);
+  oled.setFont(u8g2_font_6x10_tf);                  // a long address: smaller letters, so the version fits beside it
+  if (oled.getStrWidth(bottom.c_str()) + 4 + vw > 128) oled.setFont(u8g2_font_5x7_tf);
   oled.drawStr(0, 62, bottom.c_str());
 }
 #include "screen_pages.h"

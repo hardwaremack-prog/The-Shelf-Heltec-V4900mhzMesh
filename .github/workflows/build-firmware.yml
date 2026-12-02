@@ -41,6 +41,7 @@ jobs:
 
       - name: arduino-cli
         run: |
+          mkdir -p $HOME/bin
           curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | BINDIR=$HOME/bin sh -s 1.1.1
           echo "$HOME/bin" >> "$GITHUB_PATH"
 

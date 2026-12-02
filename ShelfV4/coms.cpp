@@ -41,6 +41,16 @@ struct SX1262 {
 #include <esp_wifi.h>
 #include "esp_rom_crc.h"
 
+#if defined(SHELF_XIAO)
+// Seeed XIAO ESP32S3 + Wio-SX1262: the SD card and the radio share one SPI bus (main.cpp's)
+#define LORA_NSS   XIAO_LORA_NSS
+#define LORA_SCK   SD_SCK
+#define LORA_MOSI  SD_MOSI
+#define LORA_MISO  SD_MISO
+#define LORA_RST   XIAO_LORA_RST
+#define LORA_BUSY  XIAO_LORA_BUSY
+#define LORA_DIO1  XIAO_LORA_DIO1
+#else
 // Heltec V4 radio wiring (from Heltec's datasheet / Meshtastic's heltec_v4 variant)
 #define LORA_NSS   8
 #define LORA_SCK   9
@@ -49,6 +59,7 @@ struct SX1262 {
 #define LORA_RST   12
 #define LORA_BUSY  13
 #define LORA_DIO1  14
+#endif
 // Front-end module (GC1109 on V4.2, KCT8103L on V4.3): its LDO, enable, and mode pins.
 #define FEM_POWER  7    // HIGH = power the FEM
 #define FEM_EN     2    // HIGH = chip enabled
@@ -79,7 +90,12 @@ static const size_t MAX_TEXT = 180, MAX_NAME = 16;
 static const char* LOG_FILE = DATA_ROOT "/coms-log.jsonl";
 static const char* RECEIPT_FILE = DATA_ROOT "/coms-receipts.jsonl";
 
+#if defined(SD_SHARES_LORA_SPI)
+extern SPIClass sdSPI;                      // main.cpp: one bus for the card and the radio (each has its own chip select)
+#define loraSPI sdSPI
+#else
 static SPIClass loraSPI(HSPI);              // the SD card has FSPI
+#endif
 static SX1262* radio = nullptr;
 static Preferences cprefs;
 static SemaphoreHandle_t comsLock;
@@ -262,6 +278,9 @@ static bool radioStart() {
   int st = radio->begin(FREQ, 125.0, 9, 5, RADIOLIB_SX126X_SYNC_WORD_PRIVATE, CHIP_DBM[level], 16, 1.8);
   if (st != RADIOLIB_ERR_NONE) { lastError = String("Radio didn't start (code ") + st + ")"; femOn(false); return false; }
   radio->setDio2AsRfSwitch(true);
+#ifdef XIAO_LORA_RXEN
+  radio->setRfSwitchPins(XIAO_LORA_RXEN, RADIOLIB_NC);   // Wio-SX1262: RX enable high while listening
+#endif
   radio->setCRC(2);
   radio->setCurrentLimit(140);
   radio->setPacketReceivedAction(onRx);
@@ -483,6 +502,8 @@ static void sendHello(bool answer) {
   size_t n = header(b, T_HELLO, id);
 #if defined(SHELF_ESP32)
   b[n++] = 32;
+#elif defined(SHELF_XIAO)
+  b[n++] = 33;                                // XIAO ESP32S3 (board.js shows "XIAO"; older pages show "V33")
 #elif defined(SHELF_V3)
   b[n++] = 3;
 #else

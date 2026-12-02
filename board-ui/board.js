@@ -176,7 +176,7 @@
   const LEVEL_NAMES = ['Low', 'Normal', 'High'];
   const BAND_NAME = 'Meshed Comms';
   const NOLORA = false;                            // a plain ESP32: no LoRa radio, 2.4 GHz only (pack_www sets it)
-  const boardLabel = b => (+b === 32 ? 'ESP32' : 'V' + (b || '?'));
+  const boardLabel = b => (+b === 32 ? 'ESP32' : +b === 33 ? 'XIAO' : b && isNaN(+b) ? String(b) : 'V' + (b || '?'));
   const sig = r => (r ? r + ' dBm' : '2.4 GHz');   // 0: heard over 2.4 GHz (no signal reading there)
   const ago = t => { const s = Math.max(0, (Date.now() - t) / 1000); return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + ' min ago' : s < 86400 ? Math.floor(s / 3600) + ' h ago' : new Date(t).toLocaleDateString(); };
   const time = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -362,7 +362,7 @@
         const kv = [['Board', `${escapeHtml(boardLabel(s.b))} · v${escapeHtml(s.fw)}`], ['Battery', s.bat < 0 ? 'On USB power' : s.bat + '%'], ['Up for', s.up != null ? up(s.up) : '—'],
           ['Wi-Fi', escapeHtml(s.w || '—')], ['Address', escapeHtml(s.ip || '—') + (s.cl ? ` · ${s.cl} connected` : '')], ['Storage', `${s.st === 'SD' ? 'microSD' : 'Board flash'}` + (s.fm != null ? ` · ${fmtB(s.fm * 1e6)} free` : '')],
           ['Mode', s.ro ? '🔒 Read-only' : 'Anyone can make changes'], ['Screen', s.scr ? 'On' : 'Asleep'],
-          ['On the mesh', `${escapeHtml(s.cm || dev.name || '')} · ${LEVEL_NAMES[s.lv]} (~${(s.b === '3' ? [11, 17, 22] : [11, 20, 27])[s.lv]} dBm)` + (s.mb != null ? ` · knows ${s.mb} ${s.mb === 1 ? 'board' : 'boards'}` : '')],
+          ['On the mesh', `${escapeHtml(s.cm || dev.name || '')} · ${LEVEL_NAMES[s.lv]} (~${(s.b === '3' || s.b === '33' || s.b === 'XIAO' ? [11, 17, 22] : [11, 20, 27])[s.lv]} dBm)` + (s.mb != null ? ` · knows ${s.mb} ${s.mb === 1 ? 'board' : 'boards'}` : '')],
           ['Heard / relayed', (s.hd != null ? `${s.hd} / ${s.rl}` : '—') + (s.rc ? ' · sends receipts' : '')]];
         const dis = R.busy ? 'disabled' : '';
         body = `<div class="rm-kv">${kv.map(r => `<div><span>${r[0]}</span><span>${r[1]}</span></div>`).join('')}</div>

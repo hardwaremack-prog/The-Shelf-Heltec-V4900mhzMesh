@@ -19,6 +19,8 @@
 
 #if defined(SHELF_ESP32)
   #define FW_ID "shelf-esp32"
+#elif defined(SHELF_XIAO)
+  #define FW_ID "shelf-xiao"
 #elif defined(SHELF_V3)
   #define FW_ID "shelf-v3"
 #elif defined(SHELF_MMC)

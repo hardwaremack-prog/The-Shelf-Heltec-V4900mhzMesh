@@ -1,4 +1,4 @@
-# The Shelf for Heltec V4 (and V3, and plain ESP32 boards)
+# The Shelf for Heltec V4 (and V3, Seeed XIAO ESP32S3, and plain ESP32 boards)
 
 **[The Shelf](https://github.com/hardwaremack-prog/the-shelf), running on a Heltec WiFi LoRa 32 V4, a V3, or a plain ESP32 dev board (NodeMCU-32S / DevKitC).** The board serves The Shelf's own web app (the same page you get on a PC or a Pi), with your files on a microSD card. Anyone on your home Wi-Fi opens it in a browser, and it shows up in Messages on every other Shelf in the house.
 
@@ -88,6 +88,31 @@ The V3 gets the same Shelf, the same tabs and the same Meshed Comms. Its mesh se
 - **Memory.** The V3 has no PSRAM, so it keeps the newest 150 Coms messages on screen (the V4 keeps 300). The full log stays on the card. Give it a little longer with lots of people browsing at once.
 - **Storage without a card** is about 2.5 MB, so fit a microSD card.
 - **Screen** says **V3** in the top bar, and its address is `shelf-v3-xxxx.local`.
+
+### On a Seeed XIAO ESP32S3 + Wio-SX1262 (1.21.5 and later)
+
+The thumb-sized Seeed kit (XIAO ESP32S3 with the Wio-SX1262 LoRa board) gets the same Shelf as the V3, on the same
+8 MB layout, and joins the same 900 MHz mesh. It has 8 MB of PSRAM, so it keeps as much of the Coms log as a V4.
+Built with `-DSHELF_XIAO` (it turns on `SHELF_V3` too) as `shelf-xiao`.
+
+- **No screen of its own**, so it starts on its own Wi-Fi, **shelf-xiao-xxxx** (password `theshelf`), at **http://10.1.1.250**,
+  like a plain ESP32. Home Wi-Fi can be set from the settings page. A 4-pin SSD1306 screen can be added on D4 (SDA) / D5 (SCL).
+- **Transmit power** as the V3: ~11 / 17 / 22 dBm (no front-end amplifier).
+- **The button** is the one on the Wio-SX1262 board (GPIO 21). It wakes the screen, and holding it for 6 s goes back to the
+  board's own Wi-Fi. No status light (the XIAO's LED shares that pin) and no battery reading.
+- **microSD** shares the radio's SPI bus. The radio and the card each have their own chip select, so they take turns:
+
+| SD module pin | XIAO pin |
+|---|---|
+| 3v3 | 3V3 |
+| GND | GND |
+| CS | **D7** (GPIO 44) |
+| CLK | **D8** (GPIO 7), shared with the radio |
+| MISO | **D9** (GPIO 8), shared with the radio |
+| MOSI | **D10** (GPIO 9), shared with the radio |
+
+The radio's own pins (NSS 41, RESET 42, BUSY 40, DIO1 39, RX enable 38) are on the Wio board's connector, as in
+Meshtastic's `seeed_xiao_s3` variant. Its address is `shelf-xiao-xxxx.local`. Fit the LoRa antenna before switching Coms on.
 
 ### On the card
 

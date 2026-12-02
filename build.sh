@@ -4,6 +4,7 @@
 #   shelf-v4-r8  Heltec V4-R8 (ESP32-S3R8, 8 MB PSRAM)
 #   shelf-v4-mmc Heltec V4 MMC: a standard V4 with a 4-bit SD/MMC card reader (-DSHELF_MMC)
 #   shelf-v3     Heltec V3  (ESP32-S3FN8, 8 MB flash, no PSRAM)
+#   shelf-xiao   Seeed XIAO ESP32S3 + Wio-SX1262 (ESP32-S3R8, 8 MB flash + 8 MB PSRAM): the V3's layout (-DSHELF_XIAO)
 #   shelf-esp32  a plain ESP32 dev board (NodeMCU-32S / DevKitC: ESP32-D0WD, 4 MB flash)
 # Each comes as two pieces, so installing never touches the settings saved at 0x9000-0xE000
 # (Wi-Fi, admin password):
@@ -32,6 +33,7 @@ python3 tools/gen_daily.py "$SHELF" ShelfV4/daily_gen.h   # the daily affirmatio
 python3 tools/pack_www.py "$SHELF" build/www-v4.bin 0x200000 V4
 python3 tools/pack_www.py "$SHELF" build/www-v4mmc.bin 0x200000 V4MMC   # keeps Big Transfer, no GPS
 python3 tools/pack_www.py "$SHELF" build/www-v3.bin 0x200000 V3
+python3 tools/pack_www.py "$SHELF" build/www-xiao.bin 0x200000 XIAO
 python3 tools/pack_www.py "$SHELF" build/www-esp32.bin 0x130000 ESP32
 
 CORE="$HOME/Arduino/hardware/espressif/esp32"
@@ -52,6 +54,7 @@ build() {   # name psram-option flash-size partitions app-size www-offset extra-
   local name=$1 psram=$2 flash=$3 parts=$4 appmax=$5 wwwoff=$6 defs=$7 cdc=$8 bd="build/$1" www="build/www-v4.bin"
   local chip=esp32s3 fqbn="espressif:esp32:esp32s3:FlashSize=$flash,FlashMode=qio,PSRAM=$psram,USBMode=hwcdc,CDCOnBoot=$cdc,CPUFreq=240" boot=0x0
   [[ "$defs" == *SHELF_V3* ]] && www="build/www-v3.bin"
+  [[ "$defs" == *SHELF_XIAO* ]] && www="build/www-xiao.bin"
   [[ "$defs" == *SHELF_MMC* ]] && www="build/www-v4mmc.bin"
   if [[ "$defs" == *SHELF_ESP32* ]]; then   # plain ESP32: its bootloader lives at 0x1000; DIO flash is the safe choice
     www="build/www-esp32.bin" chip=esp32 boot=0x1000
@@ -116,5 +119,6 @@ build shelf-v4    enabled  16M   v4_16mb.csv      2097152  0x410000  ""         
 build shelf-v4-r8 opi      16M   v4_16mb.csv      2097152  0x410000  ""          cdc
 build shelf-v4-mmc enabled 16M   v4_16mb.csv      2097152  0x410000  -DSHELF_MMC cdc
 build shelf-v3    disabled 8M    v3_8mb.csv       1703936  0x350000  -DSHELF_V3  default   # V3 talks USB through a CP2102
+build shelf-xiao  opi      8M    v3_8mb.csv       1703936  0x350000  -DSHELF_XIAO cdc      # XIAO: native USB
 build shelf-esp32 disabled 4M    esp32_4mb.csv    2424832  0x2C0000  -DSHELF_ESP32 -       # USB through a CP2102/CH340
 ls -la docs/firmware

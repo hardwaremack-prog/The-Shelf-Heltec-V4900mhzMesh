@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pack The Shelf's web app (its public/ folder) into a LittleFS image for the board.
 
-    python3 tools/pack_www.py <path-to-the-shelf> <out.bin> [size] [V4|V4MMC|V3|ESP32]
+    python3 tools/pack_www.py <path-to-the-shelf> <out.bin> [size] [V4|V4MMC|V3|XIAO|ESP32]
 
 - Uses The Shelf's own index.html, app.js, style.css, pdf.js and Tidy Suite unchanged,
   except: the AI and Big Transfer tabs are taken out (they need a computer), and
@@ -234,7 +234,7 @@ if '<option value="MIDI">' not in html:
     html = html.replace('<option value="Music">Music</option>', '<option value="Music">Music</option>\n      <option value="MIDI">MIDI</option>', 1)
 if '<option value="MIDI">' not in html:
     sys.exit("Couldn't add MIDI to the upload shelf list in index.html")
-label = "ESP32" if board == "ESP32" else "Heltec V4 MMC" if big_files else f"Heltec {board}"
+label = "ESP32" if board == "ESP32" else "Heltec V4 MMC" if big_files else "XIAO ESP32S3" if board == "XIAO" else f"Heltec {board}"
 html = html.replace('\n<script src="mesh-coms.js"></script>', '', 1)   # the computer's Mesh Coms (boards have Coms)
 (stage / "mesh-coms.js").unlink(missing_ok=True)
 html = html.replace("<title>The Shelf</title>", f"<title>The Shelf · {label}</title>", 1)
@@ -283,6 +283,11 @@ if board != "V4":
             t = t.replace("Hold PRG", "Hold BOOT")
             t = t.replace("PRG", "BOOT")                    # (deep sleep and any other mention of the button)
             t = t.replace("const NOLORA = false;", "const NOLORA = true; ")
+        if board == "XIAO":    # its button is the Wio-SX1262's; no screen unless one is added
+            t = t.replace("The screen sleeps after 5 minutes. Press the board's PRG button to wake it.",
+                          "With a screen added (SSD1306 on D4/D5), it sleeps after 5 minutes; press the Wio-SX1262's button to wake it.")
+            t = t.replace("Hold PRG for 6 seconds and let go to forget the Wi-Fi and go back to setup mode.",
+                          "Hold the Wio-SX1262's button for 6 seconds and let go to forget the home Wi-Fi and go back to its own Wi-Fi (named after the board, password theshelf) at http://10.1.1.250.")
         f.write_text(t, encoding="utf-8")
 
 # A plain ESP32's web partition is 1.2 MB: PDF.js (~400 KB) doesn't fit beside the rest, so it loads from the CDN there

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>The Shelf for Heltec &amp; ESP32</title>
-<meta name="description" content="Install The Shelf on a Heltec WiFi LoRa 32 V4 or V3, or a plain ESP32 dev board, from your browser.">
+<meta name="description" content="Install The Shelf on a Heltec WiFi LoRa 32 V4 or V3, a Seeed XIAO ESP32S3, or a plain ESP32 dev board, from your browser.">
 <script type="module" src="https://unpkg.com/esp-web-tools@10.1.1/dist/web/install-button.js?module"></script>
 <style>
 :root{--ink:#241B2F;--surface:#322542;--text:#F0E9E3;--muted:#B7ABBA;--accent:#F2B441;--accent-ink:#2A1D0E;--divider:#4A3B5C;--coral:#E2725B;
@@ -51,7 +51,7 @@ ul.ok{padding-left:20px;margin:0}ul.ok li{margin-bottom:6px}
 <body>
 <div class="wrap">
   <div class="mark">&#9724;&#9723;</div>
-  <h1>The Shelf, on a <span>Heltec V4</span>, V3 or ESP32</h1>
+  <h1>The Shelf, on a <span>Heltec V4</span>, V3, XIAO or ESP32</h1>
   <p class="ver-pill" id="verPill" hidden></p>
   <p class="lead">The full Shelf web app for your home, served from a little Heltec LoRa board and a microSD card. Photos, music, videos, games, books, Notes, Docs, Sheets, Slides, Draw, Tidy Suite and Messages. It even chats with the other Shelves in your house.</p>
   <p class="muted" style="margin-top:10px">Want The Shelf on a Windows, Mac, Linux or Raspberry Pi computer instead? <a href="pc.html">Install it on a computer</a> with one line.</p>
@@ -103,6 +103,16 @@ ul.ok{padding-left:20px;margin:0}ul.ok li{margin-bottom:6px}
       <small>The earlier board. Same Shelf and same Meshed Comms mesh as the V4, at up to ~22 dBm. A 4 MB install.</small>
     </div>
     <div class="card">
+      <span class="tag">Seeed</span>
+      <h3>XIAO ESP32S3 + Wio-SX1262</h3>
+      <esp-web-install-button manifest="manifest-shelf-xiao.json">
+        <button slot="activate">Install on XIAO</button>
+        <span slot="unsupported" class="muted">Open this page in Chrome or Edge to install.</span>
+        <span slot="not-allowed" class="muted">This page has to be opened over https.</span>
+      </esp-web-install-button>
+      <small>Seeed's thumb-sized LoRa kit (8 MB flash, 8 MB PSRAM). Same Shelf and same mesh as the V3, at up to ~22 dBm. No screen, so it starts its own Wi-Fi <b>shelf-xiao-xxxx</b> (password <code>theshelf</code>) at <b>http://10.1.1.250</b>. <a href="#xiao-sd">Card wiring</a>. If the port doesn't connect, hold the XIAO's <b>B</b> (BOOT) button while you plug it in.</small>
+    </div>
+    <div class="card">
       <span class="tag">Plain ESP32</span>
       <h3>ESP32 NodeMCU / DevKitC</h3>
       <esp-web-install-button manifest="manifest-shelf-esp32.json">
@@ -116,6 +126,7 @@ ul.ok{padding-left:20px;margin:0}ul.ok li{margin-bottom:6px}
   <p class="muted" style="margin-top:10px">Not sure which you have? Install the standard V4 one. The board's settings page shows how much PSRAM it found; if it lists none, reinstall with the R8 button.</p>
 
   <h2>2. Wire a microSD card</h2>
+  <p id="xiao-sd" class="muted"><b>Seeed XIAO ESP32S3:</b> the card shares the radio's bus. 3v3 &rarr; 3V3, GND &rarr; GND, CS &rarr; <b>D7</b>, CLK &rarr; <b>D8</b>, MISO &rarr; <b>D9</b>, MOSI &rarr; <b>D10</b>. An optional 4-pin screen goes on D4 (SDA) and D5 (SCL). The rest of this section is for Heltec and ESP32 boards.</p>
   <p>Use the small 3.3 V SPI module whose pins read 3v3 · CS · MOSI · CLK · MISO · GND. It has no regulator: 3V3 only, never 5V. The card goes on four neighbouring J3 pins, the same on the V4 and the V3. With no card fitted, The Shelf uses about 9 MB of a V4's own flash, or about 2.5 MB of a V3's.</p>
   <img src="sd-wiring-shelf-v4.png" alt="microSD wiring: 3v3 to 3V3, GND to GND, CS to GPIO 42, MOSI to GPIO 41, CLK to GPIO 40, MISO to GPIO 39" style="width:100%;max-width:900px;border-radius:10px;margin:8px 0 14px">
   <table>
@@ -180,14 +191,14 @@ ul.ok{padding-left:20px;margin:0}ul.ok li{margin-bottom:6px}
 
 
   <h2>Updates over Wi-Fi</h2>
-  <p>From v1.9, open the board's settings page and choose <b>Update firmware</b> (or go to <code>/update</code> on the board). <b>Check for update</b> downloads the newest version from this site and installs it; your files and settings stay. On the board's own Wi-Fi, where there's no internet, download your board's file first (<a href="firmware/shelf-v4-main.bin" download>V4</a> · <a href="firmware/shelf-v4-r8-main.bin" download>V4-R8</a> · <a href="firmware/shelf-v4-mmc-main.bin" download>V4 MMC</a> · <a href="firmware/shelf-v3-main.bin" download>V3</a> · <a href="firmware/shelf-esp32-main.bin" download>ESP32</a>) and use <b>Update from a file</b>. The board's screen shows the progress. The update page is built into the firmware, so it still works if an update is ever cut off.</p>
+  <p>From v1.9, open the board's settings page and choose <b>Update firmware</b> (or go to <code>/update</code> on the board). <b>Check for update</b> downloads the newest version from this site and installs it; your files and settings stay. On the board's own Wi-Fi, where there's no internet, download your board's file first (<a href="firmware/shelf-v4-main.bin" download>V4</a> · <a href="firmware/shelf-v4-r8-main.bin" download>V4-R8</a> · <a href="firmware/shelf-v4-mmc-main.bin" download>V4 MMC</a> · <a href="firmware/shelf-v3-main.bin" download>V3</a> · <a href="firmware/shelf-xiao-main.bin" download>XIAO</a> · <a href="firmware/shelf-esp32-main.bin" download>ESP32</a>) and use <b>Update from a file</b>. The board's screen shows the progress. The update page is built into the firmware, so it still works if an update is ever cut off.</p>
 
   <h2 id="backup">Back up or restore the whole board</h2>
   <p>Save everything on the board's own flash to one compressed file: the firmware, your Wi-Fi, admin password, Coms history, and any files kept on the board when no card is fitted. Restore puts it all back exactly as it was, on this board or a replacement of the same kind. Plug in over USB-C like an install. The microSD card is backed up separately, over Wi-Fi, from the board's settings page.</p>
   <div class="grid">
     <div class="card">
       <h3>Back up</h3>
-      <p class="muted">Reads the whole flash (16 MB on a V4, 8 MB on a V3) and saves a <code>.bin.gz</code>. About 3–5 minutes.</p>
+      <p class="muted">Reads the whole flash (16 MB on a V4, 8 MB on a V3 or XIAO) and saves a <code>.bin.gz</code>. About 3–5 minutes.</p>
       <button class="btn" id="fbBackup">Back up board</button>
     </div>
     <div class="card">
@@ -349,7 +360,7 @@ function confirmRestore(name, n) {
 <script>
 // which version the Install buttons put on the board (the same files Update firmware fetches)
 fetch('ota/shelf-v4.json',{cache:'no-store'}).then(r=>r.json()).then(j=>{const e=document.getElementById('verPill');
-  e.innerHTML='This flasher installs <b>The Shelf '+j.version+'</b> (every board: V4, V4-R8, V4 MMC, V3 and ESP32)';e.hidden=false;}).catch(()=>{});
+  e.innerHTML='This flasher installs <b>The Shelf '+j.version+'</b> (every board: V4, V4-R8, V4 MMC, V3, XIAO and ESP32)';e.hidden=false;}).catch(()=>{});
 </script>
 <script>
 // ---- Serial console (Web Serial). Reconnects by itself when the board restarts (a V4's USB is

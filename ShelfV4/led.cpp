@@ -11,6 +11,9 @@
 #if defined(SHELF_ESP32)
 #define LED_PIN 2
 #define LED_MAX 255
+#elif defined(SHELF_XIAO)
+#define LED_PIN -1                // XIAO: its LED (GPIO 21) is wired to the Wio-SX1262's button: no status light
+#define LED_MAX 0
 #elif CONFIG_SPIRAM_MODE_OCT
 #define LED_PIN 46
 #define LED_MAX 160               // the Heltec's white LED is bright: a little gentler
@@ -40,6 +43,7 @@ static void ledTask(void*) {
 }
 
 void ledBegin() {
+  if (LED_PIN < 0) return;                  // (no status light on this board)
   gpio_hold_dis((gpio_num_t)LED_PIN);       // (held off through a deep sleep)
   ledcSetup(LED_CH, 5000, 8);
   ledcAttachPin(LED_PIN, LED_CH);
@@ -47,6 +51,7 @@ void ledBegin() {
 }
 void ledWebUp() { webUp = true; }
 void ledOff() {                             // deep sleep: dark, and held dark while asleep
+  if (LED_PIN < 0) return;
   ledcDetachPin(LED_PIN);
   pinMode(LED_PIN, OUTPUT); digitalWrite(LED_PIN, LOW);
   gpio_hold_en((gpio_num_t)LED_PIN);

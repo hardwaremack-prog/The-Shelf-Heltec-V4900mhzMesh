@@ -4,11 +4,16 @@
 // Same microSD wiring as Heltec Shelf Lite, so a board wired for that works as-is.
 #pragma once
 
-#define FW_VERSION "1.21.4"
+#define FW_VERSION "1.21.5"
 // Every board's own Wi-Fi has the same fixed address you can bookmark: http://10.1.1.250
 // (phones and laptops that join get 10.1.1.100 and up).
 #define AP_IP           10, 1, 1, 250
 #define AP_DHCP_START   10, 1, 1, 100
+// SHELF_XIAO: the Seeed XIAO ESP32S3 + Wio-SX1262 kit (ESP32-S3R8: 8 MB flash, 8 MB octal PSRAM).
+// It's built as a V3 (8 MB layout, no front-end amplifier, no GNSS) with its own pins below.
+#if defined(SHELF_XIAO) && !defined(SHELF_V3)
+#define SHELF_V3 1
+#endif
 // SHELF_ESP32: a plain ESP32 dev board (NodeMCU-32S / ESP32-DevKitC, ESP32-D0WD, 4 MB flash):
 // no LoRa radio, no battery, and a screen only if you add one (SSD1306 on GPIO 21/22).
 #if defined(SHELF_ESP32)
@@ -20,6 +25,15 @@
 #define COMS_RCPT_KEEP 300
 // No screen, so it starts on its own Wi-Fi at a fixed address you can bookmark:
 // named after the board (shelf-esp32-xxxx), password theshelf, http://10.1.1.250 (home Wi-Fi can still be set in settings)
+#define DEFAULT_MODE    "hotspot"
+#elif defined(SHELF_XIAO)
+#define BOARD_NAME  "XIAO ESP32S3"
+#define BOARD_SHORT "XIAO"
+#define HOST_PREFIX "shelf-xiao-"
+#define COMS_LOG_KEEP 300     // 8 MB of PSRAM: as much as a V4
+#define COMS_RCPT_KEEP 2000
+// No built-in screen: until one is added it starts on its own Wi-Fi (named after the board,
+// password theshelf) at http://10.1.1.250, like the plain ESP32 (home Wi-Fi can be set in settings)
 #define DEFAULT_MODE    "hotspot"
 #elif defined(SHELF_V3)
 #define BOARD_NAME  "Heltec V3"
@@ -44,7 +58,32 @@
 #define DEFAULT_MODE    ""        // first boot: the setup page
 #endif
 
-#if defined(SHELF_ESP32)
+#if defined(SHELF_XIAO)
+// --- Seeed XIAO ESP32S3 + Wio-SX1262
+// An optional 4-pin SSD1306 128x64 screen on D4 / D5 (no reset pin, no Vext switch)
+#define OLED_SDA   5      // D4
+#define OLED_SCL   6      // D5
+#define OLED_RST   255    // U8X8_PIN_NONE
+#define OLED_ADDR  0x3C
+#define PIN_BUTTON 21     // the Wio-SX1262's user button (it also lights the XIAO's orange LED)
+#define PIN_VEXT   255    // none of these exist here; the code that uses them never runs on this board
+#define PIN_VEXT_R8 255
+#define PIN_VBAT   255
+#define PIN_ADC_CTRL 255
+// microSD module: shares the LoRa radio's SPI bus (D8 CLK, D9 MISO, D10 MOSI), its own chip select on D7
+#define SD_CS    44       // D7
+#define SD_SCK   7        // D8
+#define SD_MISO  8        // D9
+#define SD_MOSI  9        // D10
+#define SD_PINS  "CS D7 (44), CLK D8 (7), MISO D9 (8), MOSI D10 (9), shared with the radio"
+#define SD_SHARES_LORA_SPI 1
+// the Wio-SX1262, on the board-to-board connector (as Meshtastic's seeed_xiao_s3 variant)
+#define XIAO_LORA_NSS  41
+#define XIAO_LORA_RST  42
+#define XIAO_LORA_BUSY 40
+#define XIAO_LORA_DIO1 39
+#define XIAO_LORA_RXEN 38  // RF switch: high to receive (DIO2 switches it for sending)
+#elif defined(SHELF_ESP32)
 // --- ESP32 dev board: an optional SSD1306 128x64 screen on the usual I2C pins (no reset pin)
 #define OLED_SDA   21
 #define OLED_SCL   22
@@ -126,4 +165,4 @@
 #define GNSS_RESET   42   // LOW resets it
 #endif
 #endif
-#endif   // SHELF_ESP32
+#endif   // SHELF_XIAO / SHELF_ESP32

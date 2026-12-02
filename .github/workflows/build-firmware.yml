@@ -1,0 +1,84 @@
+# Builds every board's firmware with build.sh on GitHub's servers and commits the result
+# (docs/firmware for the installer page, docs/ota for "Check for update").
+# Runs when the firmware's source changes on main, or by hand from the Actions tab.
+name: Build firmware
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "ShelfV4/**"
+      - "ShelfLoader/**"
+      - "board-ui/**"
+      - "libraries/**"
+      - "partitions/**"
+      - "fastnet/**"
+      - "tools/pack_www.py"
+      - "tools/gen_daily.py"
+      - "build.sh"
+      - ".github/workflows/build-firmware.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-firmware
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq exuberant-ctags
+          pip install --quiet "esptool==4.7.0" pyserial
+
+      - name: arduino-cli
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | BINDIR=$HOME/bin sh -s 1.1.1
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: ESP32 core 2.0.17 (installed by hand, as build.sh expects)
+        run: |
+          mkdir -p ~/Arduino/hardware/espressif
+          git clone -q --depth 1 --branch 2.0.17 https://github.com/espressif/arduino-esp32.git ~/Arduino/hardware/espressif/esp32
+          cd ~/Arduino/hardware/espressif/esp32/tools && python3 get.py
+
+      - name: Libraries (the versions in README.md)
+        run: |
+          mkdir -p ~/Arduino/libraries && cd ~/Arduino/libraries
+          get() { git clone -q --depth 1 --branch "$2" "https://github.com/$1.git" "$3"; }
+          get mathieucarbou/ESPAsyncWebServer v3.3.23 ESPAsyncWebServer
+          get bblanchon/ArduinoJson         v7.2.1  ArduinoJson
+          get olikraus/U8g2_Arduino         2.35.30 U8g2
+          get jgromes/RadioLib              7.1.2   RadioLib
+          get pschatzmann/ESP32-A2DP        v1.8.7  ESP32-A2DP
+          get earlephilhower/ESP8266Audio   1.9.9   ESP8266Audio
+
+      - name: mklittlefs 3.x with 64-character names
+        run: |
+          git clone -q --depth 1 --branch 3.2.0 --recurse-submodules --shallow-submodules https://github.com/earlephilhower/mklittlefs.git /tmp/mklittlefs
+          cd /tmp/mklittlefs
+          sed -i 's/-D LFS_NAME_MAX=32/-D LFS_NAME_MAX=64/' Makefile
+          make -j4 >/dev/null
+          echo "MKLITTLEFS=/tmp/mklittlefs/mklittlefs" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: ./build.sh
+
+      - name: Commit the new firmware
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/firmware docs/ota
+          if git diff --cached --quiet; then echo "Firmware unchanged"; exit 0; fi
+          ver=$(sed -n 's/^#define FW_VERSION "\(.*\)"/\1/p' ShelfV4/board.h)
+          git commit -q -m "Firmware $ver (built by GitHub Actions)"
+          git pull -q --rebase origin main
+          git push origin HEAD:main

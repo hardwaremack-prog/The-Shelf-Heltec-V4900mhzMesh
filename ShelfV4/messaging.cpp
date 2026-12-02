@@ -155,7 +155,11 @@ static bool probeShelf(const String& ip, uint16_t port, uint32_t timeoutMs, Json
 
 // Quick TCP check of many addresses at once, so a whole /24 scans in a few seconds.
 static void findOpenPorts(const std::vector<uint32_t>& ips, uint16_t port, std::vector<uint32_t>& open) {
+#if defined(SHELF_ESP32)
+  const int BATCH = 6;    // a plain ESP32 has 16 connections in all: leave most for the web pages
+#else
   const int BATCH = 12;
+#endif
   for (size_t i = 0; i < ips.size(); i += BATCH) {
     int socks[BATCH]; size_t n = std::min((size_t)BATCH, ips.size() - i);
     fd_set wfds; FD_ZERO(&wfds); int maxfd = -1;
@@ -248,11 +252,22 @@ static void messagingTask(void*) {
       if (!deserializeJson(d, buf) && String(d["type"] | "") == "shelf-presence") notePeer(d, udp.remoteIP().toString(), "broadcast");
     }
     uint32_t now = millis();
-    if (now - lastBeat > 3000) { broadcastPresence(); lastBeat = now; }
-    if (scanRequested || (now - bootAt > 4000 && (lastScanAt == 0 || now - lastScanAt > 120000))) {
+    // Resting (nobody's used the board for a while): talk less, so the Wi-Fi radio can doze and
+    // the chip stays cooler. Hello every 15 s instead of 3, check-ins every 30 s instead of 5,
+    // a full look around the network every 10 minutes instead of 2.
+    bool rest = boardResting();
+    if (now - lastBeat > (rest ? 15000u : 3000u)) { broadcastPresence(); lastBeat = now; }
+    // The look around opens a dozen connections at once; never while someone's page is loading
+    // (on a plain ESP32 that's most of its connections and memory). An open page polls all the
+    // time, so after twice the wait it goes ahead anyway.
+    uint32_t every = rest ? 600000u : 120000u;
+    bool pageBusy = msSinceWeb() < 8000;
+    bool due = lastScanAt == 0 ? now - bootAt > 4000 : now - lastScanAt > every;
+    bool overdue = lastScanAt == 0 ? now - bootAt > 60000 : now - lastScanAt > 2 * every;
+    if (scanRequested || (due && (!pageBusy || overdue))) {
       scanRequested = false; scanNetwork(); lastScanAt = millis();
     }
-    if (now - lastCheck > 5000) { checkInWithKnown(); lastCheck = millis(); }
+    if (now - lastCheck > (rest ? 30000u : 5000u)) { checkInWithKnown(); lastCheck = millis(); }
     saveKnownIfDue();
     vTaskDelay(pdMS_TO_TICKS(40));
   }

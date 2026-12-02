@@ -534,7 +534,20 @@ static void powerTick(uint32_t now) {
   // (WIFI_PS_MAX_MODEM, which skips beacons, made the board miss the network's "who has this
   // address?" broadcasts, so after a while nobody could reach it until it was reset)
   if (nap != wifiNap) { WiFi.setSleep(nap ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE); wifiNap = nap; }
+  // Close to the router, it doesn't need to shout: on a home Wi-Fi with a strong signal the
+  // transmitter drops from full power (19.5 dBm) to 13 dBm, which cuts the current (and heat) of
+  // every packet sent. A weaker signal puts full power straight back. Its own Wi-Fi and 2.4 GHz
+  // Coms keep full power: there, range is the point.
+  static uint32_t txAt = 0; static bool txLow = false;
+  if (now - txAt > 10000) {
+    txAt = now;
+    int rssi = staOK ? WiFi.RSSI() : -100;
+    bool low = pwrSave && staOK && !apActive && !comsWifiOn() && rssi < 0 && (txLow ? rssi > -65 : rssi > -55);
+    if (low != txLow) { WiFi.setTxPower(low ? WIFI_POWER_13dBm : WIFI_POWER_19_5dBm); txLow = low; }
+  }
 }
+bool boardResting() { return slowNow; }
+uint32_t msSinceWeb() { return millis() - lastWebAt; }
 // A battery run flat hurts it: at 5% or less for two minutes (on battery, not USB: charging lifts
 // it straight back up), the board says so and switches itself off like Power off does (Wi-Fi,
 // radios, GPS, screen), waking every hour to look again and going straight back to sleep until

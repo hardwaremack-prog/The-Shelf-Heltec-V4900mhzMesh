@@ -196,6 +196,8 @@ void comsBegin(bool on = true);            // on: false = Meshed Comms off for g
 bool handleComsApi(AsyncWebServerRequest* r, const String& url, WebRequestMethod m);
 bool comsOn();
 bool comsWifiOn();      // Meshed Comms using 2.4 GHz (the Wi-Fi radio has to keep listening)
+bool boardResting();    // power saving has slowed the board down (nobody using it)
+uint32_t msSinceWeb();  // how long since the last web request
 extern String comsLastLine; extern uint32_t comsLastAt;
 void messagingLoop();
 void musicMetaLoop();

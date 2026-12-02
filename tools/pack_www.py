@@ -292,9 +292,17 @@ if board == "ESP32":
     ix = stage / "index.html"
     t = ix.read_text(encoding="utf-8")
     cdn = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/"
-    n = t.count("vendor/pdfjs/")
-    t = t.replace("vendor/pdfjs/", cdn)
-    if n < 2: sys.exit("pack_www: index.html's PDF.js lines changed -- update the ESP32 CDN switch")
+    # It loads in the background, never as a plain <script src=...>: a plain one makes the browser
+    # wait for the CDN before running app.js. On the board's own Wi-Fi (no internet, no DNS) that
+    # fails at once, but on a home Wi-Fi with slow, filtered or no internet it can wait minutes,
+    # leaving a blank Shelf with "detecting..." in the corner.
+    old = re.search(r'<script src="vendor/pdfjs/pdf\.min\.js"></script>\s*<script>.*?</script>', t, re.S)
+    if not old: sys.exit("pack_www: index.html's PDF.js lines changed -- update the ESP32 CDN switch")
+    loader = ("<script>(function(){var c='" + cdn + "',s=document.createElement('script');s.src=c+'pdf.min.js';s.async=true;"
+              "s.onload=function(){if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc=c+'pdf.worker.min.js'};"
+              "document.head.appendChild(s)})();</script>")
+    t = t[:old.start()] + loader + t[old.end():]
+    if "vendor/pdfjs/" in t: sys.exit("pack_www: index.html still points at vendor/pdfjs -- update the ESP32 CDN switch")
     ix.write_text(t, encoding="utf-8")
 
 try:

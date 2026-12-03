@@ -55,6 +55,8 @@ static DNSServer dns;
 static Preferences prefs;
 #if CONFIG_IDF_TARGET_ESP32
 static SPIClass sdSPI(VSPI);       // plain ESP32: FSPI is the flash chip's own bus
+#elif defined(SD_SHARES_LORA_SPI)
+SPIClass sdSPI(FSPI);              // XIAO: the LoRa radio uses this bus too (coms.cpp)
 #else
 static SPIClass sdSPI(FSPI);
 #endif
@@ -98,6 +100,14 @@ static bool tryVext(int pin, int level) {
 }
 
 static void powerOLED() {
+#if defined(SHELF_XIAO)
+  oledOK = probeOLED();             // a screen is optional here: no screen, no drawing
+  if (!oledOK) return;
+  oled.setBusClock(800000);
+  oled.begin();
+  oled.setContrast(200);
+  return;
+#endif
 #if defined(SHELF_ESP32)
   oledOK = probeOLED();             // a screen is optional here: no screen, no drawing
 #ifdef OLED_INLINE_VCC
@@ -145,8 +155,8 @@ static void powerOLED() {
 // is held high. The R8 build doesn't touch GPIO37 (its PSRAM) and just reads GPIO1.
 static float battV = -1;
 static void readBattery() {
-#if defined(SHELF_ESP32)
-  return;                           // no battery divider on a dev board
+#if defined(SHELF_ESP32) || defined(SHELF_XIAO)
+  return;                           // no battery divider on a pin (dev board / XIAO)
 #endif
   uint32_t mv = 0;
 #if defined(SHELF_V3)
@@ -342,6 +352,9 @@ static void setupStorage() {
 #else
 #ifdef SD_ALT_CS
   pinMode(SD_ALT_CS, INPUT_PULLUP);          // keeps a card on the other layout deselected meanwhile
+#endif
+#ifdef XIAO_LORA_NSS
+  pinMode(XIAO_LORA_NSS, OUTPUT); digitalWrite(XIAO_LORA_NSS, HIGH);   // the radio keeps off the shared bus
 #endif
   sdSPI.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
   // Bare microSD breakouts have no pull-up resistors. Without one the card's data-out line
@@ -941,6 +954,8 @@ void setup() {
   gpio_deep_sleep_hold_dis();                 // let go of pins held through a power-off
 #if defined(SHELF_ESP32)
   gpio_hold_dis((gpio_num_t)OLED_INLINE_VCC);
+#elif defined(SHELF_XIAO)
+  // (no Vext: GPIO 40 is the radio's BUSY line on the XIAO)
 #elif CONFIG_SPIRAM_MODE_OCT
   gpio_hold_dis((gpio_num_t)PIN_VEXT_R8);
 #else

@@ -126,7 +126,7 @@ ul.ok{padding-left:20px;margin:0}ul.ok li{margin-bottom:6px}
   <p class="muted" style="margin-top:10px">Not sure which you have? Install the standard V4 one. The board's settings page shows how much PSRAM it found; if it lists none, reinstall with the R8 button.</p>
 
   <h2>2. Wire a microSD card</h2>
-  <p id="xiao-sd" class="muted"><b>Seeed XIAO ESP32S3:</b> the card shares the radio's bus. 3v3 &rarr; 3V3, GND &rarr; GND, CS &rarr; <b>D7</b>, CLK &rarr; <b>D8</b>, MISO &rarr; <b>D9</b>, MOSI &rarr; <b>D10</b>. An optional 4-pin screen goes on D4 (SDA) and D5 (SCL). The rest of this section is for Heltec and ESP32 boards.</p>
+  <p id="xiao-sd" class="muted"><b>Seeed XIAO ESP32S3:</b> the card shares the radio's bus. 3v3 &rarr; 3V3, GND &rarr; GND, CS &rarr; <b>D7</b>, CLK &rarr; <b>D8</b>, MISO &rarr; <b>D9</b>, MOSI &rarr; <b>D10</b>. An optional 4-pin screen goes on D4 (SDA) and D5 (SCL) (<a href="oled-bicolor-shelf-xiao.png">bi-color screen diagram</a>). The rest of this section is for Heltec and ESP32 boards.</p>
   <p>Use the small 3.3 V SPI module whose pins read 3v3 · CS · MOSI · CLK · MISO · GND. It has no regulator: 3V3 only, never 5V. The card goes on four neighbouring J3 pins, the same on the V4 and the V3. With no card fitted, The Shelf uses about 9 MB of a V4's own flash, or about 2.5 MB of a V3's.</p>
   <img src="sd-wiring-shelf-v4.png" alt="microSD wiring: 3v3 to 3V3, GND to GND, CS to GPIO 42, MOSI to GPIO 41, CLK to GPIO 40, MISO to GPIO 39" style="width:100%;max-width:900px;border-radius:10px;margin:8px 0 14px">
   <table>
@@ -159,6 +159,7 @@ ul.ok{padding-left:20px;margin:0}ul.ok li{margin-bottom:6px}
   <p class="muted" style="margin-top:10px">Check the printed pin names first: boards differ. 3V3 only, never 5V/VIN, and GPIO 16 stays empty. The same in-line wiring on the top side: <a href="sd-wiring-shelf-esp32-inline.png">in-line diagram</a>.</p>
   <p class="muted"><b>Or with six wires</b> on the ESP32's usual SPI pins: 3v3 → 3V3, GND → GND, CS → GPIO 5, MOSI → GPIO 23, CLK → GPIO 18, MISO → GPIO 19. <a href="sd-wiring-shelf-esp32.png">Wired diagram</a> · <a href="sd-wiring-shelf-esp32-flipped.png">board flipped over</a>.</p>
   <p class="muted"><b>Adding a screen:</b> a 0.96" I2C OLED plugs straight onto 27 · 14 · 12 · GND with no wires (<a href="oled-wiring-shelf-esp32-inline.png">in-line screen diagram</a>), or takes four wires to GND, 3V3, GPIO 22 (SCL) and GPIO 21 (SDA) (<a href="oled-wiring-shelf-esp32.png">wired screen diagram</a>).</p>
+  <p class="muted"><b>Bi-color screen (yellow top strip, blue below):</b> wires exactly the same; the colours are in the glass. <a href="oled-bicolor-shelf-esp32.png">ESP32, four wires</a> · <a href="oled-bicolor-shelf-esp32-inline.png">ESP32, in line</a> (turned around, so the yellow strip ends up at the bottom) · <a href="oled-bicolor-shelf-xiao.png">XIAO ESP32S3</a>. The Heltec V3 and V4 have their own screen built in.</p>
   <p class="muted"><b>Copying or backing up a card on Windows:</b> <a href="SD-Card-Imager.zip" download>SD Card Imager</a> saves a whole card to one compressed image file and writes it back onto another card (Windows 10/11, nothing to install: unzip and double-click <i>SD Card Imager.cmd</i>).</p>
 
   <h2>3. Connect it to your Wi-Fi</h2>

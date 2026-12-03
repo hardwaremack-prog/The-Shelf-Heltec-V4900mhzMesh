@@ -96,7 +96,7 @@ The thumb-sized Seeed kit (XIAO ESP32S3 with the Wio-SX1262 LoRa board) gets the
 Built with `-DSHELF_XIAO` (it turns on `SHELF_V3` too) as `shelf-xiao`.
 
 - **No screen of its own**, so it starts on its own Wi-Fi, **shelf-xiao-xxxx** (password `theshelf`), at **http://10.1.1.250**,
-  like a plain ESP32. Home Wi-Fi can be set from the settings page. A 4-pin SSD1306 screen can be added on D4 (SDA) / D5 (SCL).
+  like a plain ESP32. Home Wi-Fi can be set from the settings page. A 4-pin SSD1306 screen can be added on D4 (SDA) / D5 (SCL) ([bi-color screen diagram](docs/oled-bicolor-shelf-xiao.png)).
 - **Transmit power** as the V3: ~11 / 17 / 22 dBm (no front-end amplifier).
 - **The button** is the one on the Wio-SX1262 board (GPIO 21). It wakes the screen, and holding it for 6 s goes back to the
   board's own Wi-Fi. No status light (the XIAO's LED shares that pin) and no battery reading.
@@ -361,6 +361,12 @@ The same, with the module on the bottom side of the board (seen from underneath)
 **Screen in line, no wires:** on a 38-pin board the screen can plug straight onto 27 · 14 · 12 · GND on the bottom row, turned around (lying over the board). The firmware powers it from GPIO 12 and turns the picture round; it looks on 21/22 first, then here.
 
 ![0.96 inch OLED plugged in line on an ESP32](docs/oled-wiring-shelf-esp32-inline.png)
+
+**Bi-color screen (yellow strip on top, blue below):** it wires exactly like a white or blue one; the colours are fixed in the glass (the top 16 rows glow yellow). Go by the pin names printed on your screen, since some read VCC · GND · SCL · SDA. Plugged in line it's turned around, so its yellow strip ends up along the bottom; use the four wires if you want it on top. The Heltec V3 and V4 have their own screen built in. Diagrams are made by `tools/oled_bicolor_diagrams.py`.
+
+| ESP32, four wires | ESP32, in line | XIAO ESP32S3 |
+|---|---|---|
+| ![Bi-color OLED on an ESP32](docs/oled-bicolor-shelf-esp32.png) | ![Bi-color OLED in line on an ESP32](docs/oled-bicolor-shelf-esp32-inline.png) | ![Bi-color OLED on a XIAO ESP32S3](docs/oled-bicolor-shelf-xiao.png) |
 
 **Copying a card to another card (Windows):** [SD Card Imager](docs/SD-Card-Imager.zip) (source in `tools/sd-card-imager/`) saves a whole card to one compressed `.img.gz` and writes an image back onto a card. Unzip it and double-click *SD Card Imager.cmd*; it asks for admin rights, which Windows needs for reading or writing a whole card. Only SD cards and USB drives are listed. Moved to a bigger card? **Grow to fill card** makes the card use all its space. Features, uses and screenshots: [tools/sd-card-imager](tools/sd-card-imager/README.md), also in its own repo: [sd-card-imager](https://github.com/hardwaremack-prog/sd-card-imager).
 

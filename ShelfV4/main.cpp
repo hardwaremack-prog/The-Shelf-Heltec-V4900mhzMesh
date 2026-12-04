@@ -77,6 +77,34 @@ static int onlineShelves = 0;
 
 String currentIP() { return staOK ? WiFi.localIP().toString() : WiFi.softAPIP().toString(); }
 
+// Why the last try at joining the home Wi-Fi failed, in plain words (shown on the screen, the
+// settings page and the serial log), so "it won't connect" says what actually went wrong.
+static volatile uint8_t wifiWhyCode = 0;
+static const char* wifiWhyText(uint8_t r) {
+  switch (r) {
+    case 0: return "";
+    case WIFI_REASON_NO_AP_FOUND: return "Not found (5 GHz?)";
+    case WIFI_REASON_AUTH_FAIL:
+    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_802_1X_AUTH_FAILED:
+      return "Wrong password?";
+    case WIFI_REASON_AUTH_EXPIRE:
+    case WIFI_REASON_ASSOC_FAIL:
+    case WIFI_REASON_ASSOC_EXPIRE: return "No answer";
+    case WIFI_REASON_ASSOC_TOOMANY: return "Network full";
+    case WIFI_REASON_BEACON_TIMEOUT: return "Signal lost";
+    case WIFI_REASON_CONNECTION_FAIL: return "Refused";
+    default: return "Couldn't join";
+  }
+}
+static bool onPiHotspot() {
+  // A Raspberry Pi hotspot (NetworkManager's "shared" network) hands out 10.42.0.x. Its Wi-Fi
+  // chip buffers badly for clients that doze between beacons, so on one the board stays awake.
+  IPAddress g = WiFi.gatewayIP();
+  return staOK && g[0] == 10 && g[1] == 42;
+}
+
 // ------------------------------------------------------------ OLED
 static bool oledInline = false;
 static bool probeOLED(int sda = OLED_SDA, int scl = OLED_SCL) {
@@ -288,7 +316,8 @@ static void drawStatusPage() {
   } else {
     oled.drawStr(0, 24, "Connecting Wi-Fi...");
     oled.drawStr(0, 35, wifiSSID.c_str());
-    bottom = BOARD_NAME;                           // (the version is drawn bottom right)
+    bottom = wifiWhyCode ? String(wifiWhyText(wifiWhyCode)) : String(BOARD_NAME);   // why the last try failed, once it has
+                                                    // (the version is drawn bottom right)
   }
   if (storeTotal) {
     int w = (int)((storeUsed * 62ULL) / storeTotal);
@@ -547,7 +576,7 @@ static void powerTick(uint32_t now) {
     setCpuFrequencyMhz(80);
     slowNow = true;
   }
-  bool nap = slowNow && staOK && !apActive && !comsWifiOn();   // (Meshed Comms on 900 MHz only: the Wi-Fi can still nap)
+  bool nap = slowNow && staOK && !apActive && !comsWifiOn() && !onPiHotspot();   // (Meshed Comms on 900 MHz only: the Wi-Fi can still nap)
   // napping: the radio sleeps between the router's beacons and wakes for every one, so it still
   // hears everything addressed to it; full speed again with the first request
   // (WIFI_PS_MAX_MODEM, which skips beacons, made the board miss the network's "who has this
@@ -561,7 +590,7 @@ static void powerTick(uint32_t now) {
   if (now - txAt > 10000) {
     txAt = now;
     int rssi = staOK ? WiFi.RSSI() : -100;
-    bool low = pwrSave && staOK && !apActive && !comsWifiOn() && rssi < 0 && (txLow ? rssi > -65 : rssi > -55);
+    bool low = pwrSave && staOK && !apActive && !comsWifiOn() && !onPiHotspot() && rssi < 0 && (txLow ? rssi > -65 : rssi > -55);
     if (low != txLow) { WiFi.setTxPower(low ? WIFI_POWER_13dBm : WIFI_POWER_19_5dBm); txLow = low; }
   }
 }
@@ -583,7 +612,7 @@ static void lowBatteryTick(uint32_t now) {
 }
 
 static void onJoined() {
-  staOK = true;
+  staOK = true; wifiWhyCode = 0;
   Serial.printf("[shelf] joined \"%s\" as %s\n", wifiSSID.c_str(), WiFi.localIP().toString().c_str());
   WiFi.setSleep(false); wifiNap = false;            // power saving looks again on the next loop
   startMDNS();
@@ -614,7 +643,7 @@ bool handleBoardApi(AsyncWebServerRequest* r, const String& url, WebRequestMetho
       "\",\"total\":" + String((double)storeTotal, 0) + ",\"used\":" + String((double)storeUsed, 0) + ",\"host\":\"" + hostName +
       "\",\"ip\":\"" + currentIP() + "\",\"ssid\":\"" + jsonEsc(staOK ? WiFi.SSID() : String("")) + "\",\"rssi\":" + (staOK ? WiFi.RSSI() : 0) +
       ",\"ap\":" + (apActive ? "true" : "false") + ",\"apName\":\"" + jsonEsc(ownSSID) + "\",\"hotspot\":" + (hotspotMode ? "true" : "false") +
-      ",\"setup\":" + (firstSetup ? "true" : "false") + ",\"homeSsid\":\"" + jsonEsc(wifiSSID) + "\",\"homeIp\":\"" + prefs.getString("homeip", "") + "\",\"apOpen\":" + (ownPass.length() >= 8 ? "false" : "true") + ",\"apPass\":\"" + jsonEsc(ownPass) + "\"" +
+      ",\"setup\":" + (firstSetup ? "true" : "false") + ",\"homeSsid\":\"" + jsonEsc(wifiSSID) + "\",\"homeIp\":\"" + prefs.getString("homeip", "") + "\",\"wifiWhy\":\"" + (staOK ? "" : wifiWhyText(wifiWhyCode)) + "\",\"wifiWhyCode\":" + (staOK ? 0 : wifiWhyCode) + ",\"piHotspot\":" + (onPiHotspot() ? "true" : "false") + ",\"apOpen\":" + (ownPass.length() >= 8 ? "false" : "true") + ",\"apPass\":\"" + jsonEsc(ownPass) + "\"" +
       ",\"clients\":" + (apActive ? WiFi.softAPgetStationNum() : 0) + ",\"timeSet\":" + (time(nullptr) > 1700000000 ? "true" : "false") + ",\"tz\":" + tzMin + ",\"scrSleep\":" + (scrAutoSleep ? "true" : "false") + ",\"pwrSave\":" + (pwrSave ? "true" : "false") + ",\"cpuMhz\":" + getCpuFrequencyMhz() + ",\"temp\":" + String(temperatureRead(), 1) +
       ",\"uptime\":" + (millis() / 1000) +
       ",\"sdPins\":\"" + String(sdOnAlt ? "CS 4, MISO 6, CLK 47, MOSI 48" : SD_PINS) + "\",\"sdMode\":\"" + String(sdMode) + "\",\"tcpWnd\":" + String((unsigned)CONFIG_LWIP_TCP_WND_DEFAULT) + ",\"gps\":" + (gpsAvailable() ? "true" : "false") + ",\"sdRetries\":" + String(sdRetries) + ",\"sdFailures\":" + String(sdFailures) + ",\"heap\":" + ESP.getFreeHeap() + ",\"maxBlock\":" + ESP.getMaxAllocHeap() + ",\"minHeap\":" + ESP.getMinFreeHeap() + ",\"psram\":" + ESP.getPsramSize() +
@@ -1009,13 +1038,26 @@ void setup() {
 
   WiFi.persistent(false);
   WiFi.setHostname(hostName.c_str());
+  // Accept networks that still offer the older WPA (WPA1) next to WPA2. A Raspberry Pi's hotspot
+  // (Pi OS Bookworm/Trixie, NetworkManager) does exactly that, and the ESP32 core's default
+  // minimum (WPA2 only) made the board walk away from it without even trying the password.
+  WiFi.setMinSecurity(WIFI_AUTH_WPA_PSK);
+  // Look on every channel and pick the strongest copy of the network, instead of the first one heard.
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
+  WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
+    uint8_t r = info.wifi_sta_disconnected.reason;
+    if (r == WIFI_REASON_ASSOC_LEAVE) return;      // (our own disconnect before a retry)
+    if (r != wifiWhyCode) Serial.printf("[shelf] home Wi-Fi: %s (reason %u)\n", wifiWhyText(r), r);
+    wifiWhyCode = r;
+  }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   if (wifiSSID.length() && !hotspotMode) {
     WiFi.mode(WIFI_STA); WiFi.setAutoReconnect(true);
     WiFi.begin(wifiSSID.c_str(), wifiPass.c_str());
     uint32_t t0 = millis();
     while (WiFi.status() != WL_CONNECTED && millis() - t0 < 20000) {
       char b[16]; snprintf(b, sizeof b, "%lus", (unsigned long)((millis() - t0) / 1000));
-      oledMsg("Connecting", wifiSSID.c_str(), b); delay(400);
+      oledMsg("Connecting", wifiSSID.c_str(), b, wifiWhyText(wifiWhyCode)); delay(400);
     }
     if (WiFi.status() == WL_CONNECTED) onJoined();
   }

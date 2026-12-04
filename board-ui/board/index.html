@@ -328,7 +328,7 @@ async function load(){try{I=await fetch('/api/board/info').then(r=>r.json())}cat
   $('#wNow').textContent=I.ssid?`On ${I.ssid} (${I.rssi} dBm)`
     :I.hotspot?`Own Wi-Fi "${I.apName}" · ${I.clients} connected`
     :I.setup?`Setup hotspot "${I.apName}"`
-    :I.ap?`Couldn't find ${I.homeSsid}, so it's on its own Wi-Fi "${I.apName}"`:'—';
+    :I.ap?`Couldn't join ${I.homeSsid}${I.wifiWhy?` (${I.wifiWhy}, code ${I.wifiWhyCode})`:''}, so it's on its own Wi-Fi "${I.apName}" and keeps trying`:'—';
   $('#setupBanner').style.display=I.setup?'block':'none';
   $('#openShelf').style.display=I.setup?'none':'inline-block';
   if(!tabPicked)showTab(I.hotspot?'own':'home');
